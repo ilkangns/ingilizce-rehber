@@ -1,0 +1,290 @@
+// Panel, ders programı, günlük ders ve gramer dizini
+import { LESSONS, lesson, unitOf, PHASES, phaseOf } from "./data/lessons.js";
+import { U } from "./data/units.js";
+import GRAMMAR from "./data/grammar.js";
+import { esc, sayBtns, pp, ICON, toast, fmtMin, fmtDate, matches, $ } from "./ui.js";
+import { state, save, today, addDays, programDay, streak, markActive } from "./store.js";
+import * as srs from "./srs.js";
+import { speak, toggleRecord, recOk } from "./speech.js";
+import { renderTest } from "./quiz.js";
+
+const S = () => state();
+const doneCount = () => Object.keys(S().done).length;
+const testStats = () => { const v = Object.values(S().tests); return { n: v.length, avg: v.length ? Math.round(v.reduce((a, b) => a + b.pct, 0) / v.length) : 0 }; };
+const unitScores = () => U.map((u, i) => {
+  const ts = []; for (let d = u.d[0]; d <= u.d[1]; d++) if (S().tests[d]) ts.push(S().tests[d].pct);
+  return { i, name: u.t.split(":")[0], avg: ts.length ? Math.round(ts.reduce((a, b) => a + b, 0) / ts.length) : null, n: ts.length };
+});
+// Kaldığın yer: tamamlanmamış ilk ders (bugünden önce) ya da bugünün dersi
+export const nextLesson = () => { for (let d = 1; d <= 90; d++) if (!S().done[d]) return d; return 90; };
+
+/* ---------------- BUGÜN / PANEL ---------------- */
+export function home() {
+  const day = programDay(), L = lesson(day), nx = nextLesson();
+  const st = srs.stats(), ts = testStats(), dc = doneCount(), sk = streak();
+  const t = today(), todaySec = S().activity[t] || 0;
+  const week = Array.from({ length: 7 }, (_, i) => { const d = addDays(t, i - 6); return { d, s: S().activity[d] || 0 }; });
+  const maxS = Math.max(600, ...week.map(w => w.s));
+  const us = unitScores().filter(u => u.avg !== null);
+  const strong = us.filter(u => u.avg >= 80), weak = us.filter(u => u.avg < 60);
+  const last = S().last.route;
+  const resume = last && last !== "bugun" && last !== `ders-${day}`;
+  const pct = Math.round(dc / 90 * 100);
+  return { title: "Bugün", html: `
+<section class="hero-band">
+ <div class="wrap hero-grid">
+  <div class="today-card">
+   <p class="eyebrow-plain">${fmtDate(t)} · ${PHASES[phaseOf(day)][2]} aşaması</p>
+   <h1>Gün ${day}: ${esc(L.t)}</h1>
+   <p class="lead">${esc(L.th)} · Bölüm ${unitOf(day) + 1}: ${esc(U[unitOf(day)].t)}</p>
+   <div class="btns">
+    <a class="btn fill" href="#ders-${day}">Bugünün dersine başla</a>
+    ${nx < day ? `<a class="btn" href="#ders-${nx}">Tamamlanmamış: Gün ${nx}</a>` : ""}
+    ${resume ? `<a class="btn" href="#${esc(last)}">Kaldığın yerden devam et</a>` : ""}
+    ${st.due ? `<a class="btn" href="#tekrar">${st.due} tekrar bekliyor</a>` : ""}
+   </div>
+  </div>
+  ${tvHtml()}
+ </div>
+</section>
+<section class="band">
+ <div class="wrap">
+  <h2>İlerleme panelin</h2>
+  <div class="stats">
+   <div class="stat big"><div class="ring" style="--p:${pct}"><b>%${pct}</b></div><span>90 günlük ilerleme</span></div>
+   <div class="stat"><b>${dc}<small>/90</small></b><span>Tamamlanan ders</span></div>
+   <div class="stat"><b>${sk}<small> gün</small></b><span>Çalışma serisi</span></div>
+   <div class="stat"><b>${st.learned}<small>/${st.total}</small></b><span>Öğrenilen kelime ve kalıp</span></div>
+   <div class="stat"><b>${ts.n}</b><span>Tamamlanan test</span></div>
+   <div class="stat"><b>${ts.n ? "%" + ts.avg : "–"}</b><span>Ortalama test başarısı</span></div>
+   <div class="stat ${st.due ? "warn" : ""}"><b>${st.due}</b><span>Tekrar bekleyen</span></div>
+   <div class="stat"><b>${fmtMin(todaySec)}</b><span>Bugünkü çalışma süresi</span></div>
+  </div>
+  <div class="grid2 mt">
+   <div class="panel">
+    <h3>Son 7 günün çalışma süresi</h3>
+    <div class="bars">${week.map(w => `<div class="bar"><span style="height:${Math.round(w.s / maxS * 100)}%" title="${fmtMin(w.s)}"></span><small>${fmtDate(w.d).split(" ")[0]}</small></div>`).join("")}</div>
+    <p class="note">Sayfa açıkken geçen süre sayılır. Hedef: günde 20 dakika.</p>
+   </div>
+   <div class="panel">
+    <h3>Konulara göre test başarın</h3>
+    ${us.length ? `<ul class="hbars">${us.map(u => `<li><span>${u.i + 1}. ${esc(u.name)}</span><div><i style="width:${u.avg}%" class="${u.avg >= 80 ? "ok" : u.avg < 60 ? "low" : ""}"></i></div><b>%${u.avg}</b></li>`).join("")}</ul>
+    <p class="note">${strong.length ? `Güçlü olduğun konular: <b>${strong.map(u => esc(u.name)).join(", ")}</b>. ` : ""}${weak.length ? `Geliştirmen gerekenler: <b>${weak.map(u => esc(u.name)).join(", ")}</b>.` : ""}</p>` : `<p class="note">Ders sonu testlerini çözdükçe burada hangi konularda güçlü olduğunu ve hangilerini geliştirmen gerektiğini göreceksin.</p>`}
+   </div>
+  </div>
+  <h3 class="mt">90 günlük takvim</h3>
+  <div class="cal">${LESSONS.map(l => `<a href="#ders-${l.d}" class="c p${phaseOf(l.d) + 1}${S().done[l.d] ? " done" : ""}${l.d === day ? " now" : ""}" title="Gün ${l.d}: ${esc(l.t)}${S().tests[l.d] ? " · test %" + S().tests[l.d].best : ""}">${l.d}</a>`).join("")}</div>
+  <div class="legend"><span><i class="p1"></i>Gün 1–30 Temel</span><span><i class="p2"></i>31–60 Hikâye ve plan</span><span><i class="p3"></i>61–90 Akıcılık</span><span><i class="dn"></i>Tamamlandı</span><span><i class="nw"></i>Bugün</span></div>
+ </div>
+</section>
+<section class="band alt">
+ <div class="wrap">
+  <h2>Her gün 20 dakika: ders böyle akar</h2>
+  <div class="grid2">
+   <ol class="routine">
+    <li><time>0:00</time><div><b>Isınma ve tekrar</b><small>Tekrar sekmesinde bekleyen kartları çevir; dersin başındaki \"Önceki günlerden\" kutusunu sesli oku.</small></div></li>
+    <li><time>0:03</time><div><b>Konu ve formüller</b><small>Türkçe açıklamayı oku, olumlu, olumsuz ve soru formülünü dinleyip tekrarla.</small></div></li>
+    <li><time>0:07</time><div><b>10 örnek ve doğal ifadeler</b><small>Her cümleyi dinle, okunuşa bak, sesli tekrar et. Kısa kalıpları playphrase'de dizilerden dinle.</small></div></li>
+    <li><time>0:12</time><div><b>Kelimeler ve diyalog</b><small>6 kelimeyi örnekleriyle öğren, diyaloğu iki rolde canlandır.</small></div></li>
+    <li><time>0:16</time><div><b>Konuşma ve telaffuz</b><small>Konuşma görevini yap, kendini kaydet ve dinle.</small></div></li>
+    <li><time>0:18</time><div><b>Gün sonu testi</b><small>9 soruluk testi çöz, sonra \"Dersi tamamla\"ya bas.</small></div></li>
+   </ol>
+   <div>
+    <h3>Playphrase ile gölge konuşma</h3>
+    <ol class="steps">
+     <li><b>\"Dizide izle\"ye bas.</b> Playphrase o kalıbın geçtiği dizi ve film sahnelerini arka arkaya oynatır.</li>
+     <li><b>3–4 farklı kesit izle.</b> Aynı cümlenin farklı ağızlarda, farklı duygularla nasıl söylendiğine dikkat et.</li>
+     <li><b>Durdur ve aynı tonla tekrarla.</b> Vurguyu, hızı ve kelimelerin birleşmesini (gonna, wanna, didja) taklit et.</li>
+     <li><b>Kendi cümleni kur</b> ve Araçlar'daki kalıp defterine ekle.</li>
+    </ol>
+    <p class="note">Playphrase kısa kalıplarda en iyi sonucu verir; bu yüzden \"Dizide izle\" düğmesi 7 kelimeye kadar olan cümlelerde görünür.</p>
+   </div>
+  </div>
+ </div>
+</section>`, mount: mountTV };
+}
+
+/* Günün sahnesi: eski sürümdeki hareketli TV */
+function tvHtml() {
+  return `<div class="tv" aria-label="Günün sahnesi"><div class="screen">
+<svg viewBox="0 0 640 290" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="room" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c3550"/><stop offset="1" stop-color="#0b131d"/></linearGradient><linearGradient id="win" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27466a"/><stop offset="1" stop-color="#3b2a4d"/></linearGradient><radialGradient id="lamp" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd27a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient></defs><rect width="640" height="290" fill="url(#room)"/><rect x="210" y="34" width="220" height="132" rx="4" fill="url(#win)"/><g id="city"></g><rect x="210" y="34" width="220" height="132" rx="4" fill="none" stroke="#0b131d" stroke-width="8"/><line x1="320" y1="34" x2="320" y2="166" stroke="#0b131d" stroke-width="6"/><circle cx="560" cy="120" r="120" fill="url(#lamp)"/><rect x="553" y="110" width="14" height="120" fill="#0a0f16"/><path d="M528 90h64l-12 28h-40z" fill="#e8b44c"/><rect x="0" y="230" width="640" height="60" fill="#0a0f16"/><path d="M150 210q170-24 340 0v40H150z" fill="#3d1720"/><rect x="140" y="236" width="360" height="22" rx="8" fill="#2a0f16"/><g fill="#05080c"><circle cx="214" cy="150" r="24"/><path d="M178 240q0-70 36-70t36 70z"/><circle cx="424" cy="146" r="26"/><path d="M384 240q0-74 40-74t40 74z"/></g></svg>
+<span class="ep" id="tvEp"></span><div class="subt"><p id="tvSub"></p></div></div>
+<div class="tvbar"><div><div class="tr" id="tvTr"></div><div class="ok" id="tvOk"></div></div><div class="btns"><button class="btn small ghost-dark" id="tvPrev" aria-label="Önceki">◀</button><button class="btn small ghost-dark" id="tvNext" aria-label="Sonraki">▶</button><button class="btn small ghost-dark" id="tvSay">${ICON.play} Dinle</button><a class="btn small fill" id="tvWatch" target="_blank" rel="noopener">${ICON.film} Dizide izle</a></div></div></div>`;
+}
+let tvTimer = null;
+function mountTV(root) {
+  clearInterval(tvTimer);
+  const svgCity = root.querySelector("#city"); if (!svgCity) return;
+  const c = []; let sd = 7; const rnd = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+  for (let x = 214; x < 426; x += 14) { const h = 30 + rnd() * 70; c.push(`<rect x="${x}" y="${166 - h}" width="12" height="${h}" fill="#0f1a28"/>`); for (let y = 170 - h; y < 160; y += 10) if (rnd() > .55) c.push(`<rect x="${x + 3}" y="${y}" width="3" height="4" fill="#ffd27a" opacity=".8"/>`); }
+  svgCity.innerHTML = c.join("");
+  const day = programDay(), L = lesson(day), ui = unitOf(day);
+  const all = [...L.n.map(n => ({ en: n[0], tr: n[1], ok: n[2], ep: `Gün ${day}` })), ...U[ui].c.map(x => ({ en: x[0], tr: x[2], ok: x[1], ep: `Bölüm ${ui + 1}` }))];
+  let k = 0;
+  const show = () => {
+    const it = all[k]; const s = root.querySelector("#tvSub"); if (!s) return clearInterval(tvTimer);
+    s.classList.remove("anim"); s.innerHTML = it.en.split(" ").map((w, n) => `<span class="w" style="animation-delay:${n * .25}s">${esc(w)}</span>`).join(" ");
+    void s.offsetWidth; s.classList.add("anim");
+    root.querySelector("#tvEp").textContent = it.ep; root.querySelector("#tvTr").textContent = it.tr; root.querySelector("#tvOk").textContent = "Okunuş: " + it.ok;
+    root.querySelector("#tvWatch").href = pp(it.en);
+  };
+  const go = n => { k = (k + n + all.length) % all.length; show(); };
+  show();
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) tvTimer = setInterval(() => go(1), 5000);
+  root.querySelector("#tvNext").onclick = () => { go(1); clearInterval(tvTimer); };
+  root.querySelector("#tvPrev").onclick = () => { go(-1); clearInterval(tvTimer); };
+  root.querySelector("#tvSay").onclick = () => { clearInterval(tvTimer); speak(all[k].en); };
+}
+
+/* ---------------- DERS PROGRAMI ---------------- */
+export function program() {
+  const day = programDay();
+  return { title: "Dersler", html: `
+<section class="band"><div class="wrap">
+ <div class="head-row"><div><h1>90 günlük ders programı</h1><p class="lead">Her gün ayrı bir ders. 12 bölüm, 3 aşama: başlangıçtan günlük konuşmaya.</p></div>
+ <div class="filters"><input type="search" id="pq" placeholder="Ders ara: past, soru, restoran…" aria-label="Ders ara"><select id="pf" aria-label="Duruma göre filtrele"><option value="all">Hepsi</option><option value="todo">Tamamlanmayanlar</option><option value="done">Tamamlananlar</option><option value="weak">Testi %70'in altında</option></select></div></div>
+ <div id="plist">${U.map((u, i) => `<details class="unit-acc" ${i === unitOf(day) ? "open" : ""} data-unit="${i}"><summary><span class="ubadge">${i + 1}</span><span class="utitle">${esc(u.t)}<small>Gün ${u.d[0]}–${u.d[1]} · ${esc(u.en)}</small></span><span class="uprog">${uProg(u)}</span></summary>
+ <div class="lcards">${LESSONS.filter(l => l.d >= u.d[0] && l.d <= u.d[1]).map(l => lcard(l, day)).join("")}</div>
+ <p class="note">Bu bölümün hafıza kartı, dizi kalıpları ve okuma metni için: <a href="#bolum-${i + 1}">Bölüm ${i + 1} sayfası</a></p></details>`).join("")}</div>
+</div></section>`, mount(root) {
+    const f = () => {
+      const q = root.querySelector("#pq").value.trim().toLocaleLowerCase("tr"), m = root.querySelector("#pf").value;
+      root.querySelectorAll(".lcard").forEach(c => {
+        const d = +c.dataset.d, L = lesson(d), t = S().tests[d];
+        const text = (L.t + " " + L.th + " " + L.x).toLocaleLowerCase("tr");
+        let ok = !q || text.includes(q);
+        if (m === "todo") ok = ok && !S().done[d]; if (m === "done") ok = ok && !!S().done[d]; if (m === "weak") ok = ok && t && t.best < 70;
+        c.hidden = !ok;
+      });
+      root.querySelectorAll(".unit-acc").forEach(a => { const any = [...a.querySelectorAll(".lcard")].some(c => !c.hidden); a.hidden = !any; if ((q || m !== "all") && any) a.open = true; });
+    };
+    root.querySelector("#pq").oninput = f; root.querySelector("#pf").onchange = f;
+  }};
+}
+const uProg = u => { let n = 0; for (let d = u.d[0]; d <= u.d[1]; d++) if (S().done[d]) n++; const tot = u.d[1] - u.d[0] + 1; return `<i style="--w:${Math.round(n / tot * 100)}%"></i>${n}/${tot}`; };
+function lcard(l, day) {
+  const t = S().tests[l.d], dn = S().done[l.d];
+  return `<a class="lcard${dn ? " done" : ""}${l.d === day ? " now" : ""}" href="#ders-${l.d}" data-d="${l.d}"><span class="dnum">Gün ${l.d}</span><b>${esc(l.t)}</b><small>${esc(l.th)}</small><span class="lmeta">${dn ? `<em class="ok">${ICON.check} Tamamlandı</em>` : l.d === day ? `<em class="nowtag">Bugün</em>` : ""}${t ? `<em>Test %${t.best}</em>` : ""}</span></a>`;
+}
+
+/* ---------------- GÜNLÜK DERS ---------------- */
+export function lessonView(d) {
+  const L = lesson(d); if (!L) return home();
+  const u = unitOf(d), dn = S().done[d];
+  // Önceki günlerden tekrar: 1, 3 ve 7 gün önceki derslerden birer ifade
+  const back = [1, 3, 7].map(k => d - k).filter(x => x >= 1).map(x => { const P = lesson(x); const n = P.n[(d + x) % P.n.length]; return { x, n }; });
+  const wid = i => `L${d}-${i}`;
+  return { title: `Gün ${d}`, html: `
+<section class="lesson-head"><div class="wrap">
+ <nav class="crumbs"><a href="#dersler">Dersler</a> › <a href="#bolum-${u + 1}">Bölüm ${u + 1}</a> › Gün ${d}</nav>
+ <div class="head-row"><div><p class="eyebrow-plain">Gün ${d} / 90 · ${esc(L.th)}</p><h1>${esc(L.t)}</h1></div>
+ <div class="btns"><a class="btn ghost" href="#ders-${Math.max(1, d - 1)}" ${d === 1 ? 'aria-disabled="true"' : ""}>◀ Önceki</a><a class="btn ghost" href="#ders-${Math.min(90, d + 1)}">Sonraki ▶</a></div></div>
+ <div class="lsteps">${["Konu", "Formül", "Örnekler", "İfadeler", "Hatalar", "Kelimeler", "Diyalog", "Konuşma", "Dinleme", "Test"].map((s, i) => `<a href="#" data-jump="s${i + 1}">${i + 1}. ${s}</a>`).join("")}</div>
+</div></section>
+<section class="band lesson"><div class="wrap lgrid">
+ <div class="lmain">
+ ${back.length ? `<div class="recall"><b>Önceki günlerden, sesli söyle:</b>${back.map(b => `<span><a href="#ders-${b.x}">Gün ${b.x}</a> ${esc(b.n[0])} <em>${esc(b.n[1])}</em> <button class="mini-btn" data-say="${esc(b.n[0])}" aria-label="Dinle">${ICON.play}</button></span>`).join("")}</div>` : ""}
+
+ <details class="sec" id="s1" open><summary><h2>1. Günün konusu</h2></summary>
+  <p class="big-text">${esc(L.x)}</p>
+  <div class="rule"><span>English rule</span><p>${esc(L.r)}</p><div class="btns">${sayBtns(L.r, { pp: false })}</div></div>
+ </details>
+
+ <details class="sec" id="s2" open><summary><h2>2. Cümle kurma formülleri</h2></summary>
+  <div class="formulas">${L.f.map(f => `<div class="fx ${f[0] === "Olumlu" ? "pos" : f[0] === "Olumsuz" ? "neg" : "que"}"><span class="ftag">${esc(f[0])}</span><code>${esc(f[1])}</code><p>${esc(f[2])}</p><div class="btns">${sayBtns(f[2].split(" → ").pop().split(" · ")[0], { pp: false })}</div></div>`).join("")}</div>
+ </details>
+
+ <details class="sec" id="s3" open><summary><h2>3. On örnek cümle</h2></summary>
+  <ol class="exlist">${L.e.map(e => `<li><div><b class="en">${esc(e[0])}</b><span class="o">${esc(e[2])}</span><span class="t">${esc(e[1])}</span></div><div class="btns">${sayBtns(e[0], { fav: e[1] })}</div></li>`).join("")}</ol>
+ </details>
+
+ <details class="sec" id="s4" open><summary><h2>4. Günlük konuşmada doğal ifadeler</h2></summary>
+  <div class="nat">${L.n.map(n => `<div class="natc"><b class="en">${esc(n[0])}</b><span class="o">${esc(n[2])}</span><span class="t">${esc(n[1])}</span><div class="btns">${sayBtns(n[0], { slow: false, fav: n[1] })}</div></div>`).join("")}</div>
+ </details>
+
+ <details class="sec" id="s5" open><summary><h2>5. Sık yapılan hatalar</h2></summary>
+  ${L.m.map(m => `<div class="mis"><div><span class="lbl">Yanlış</span><s>${esc(m[0])}</s></div><div><span class="lbl">Doğru</span><b>${esc(m[1].split("|")[0])}</b> <button class="mini-btn" data-say="${esc(m[1].split("|")[0])}" aria-label="Dinle">${ICON.play}</button></div><p>${esc(m[2])}</p></div>`).join("")}
+ </details>
+
+ <details class="sec" id="s6" open><summary><h2>6. Günün kelimeleri</h2></summary>
+  <div class="btns"><button class="btn small" id="addWords">Hepsini tekrar listeme ekle</button></div>
+  <div class="wcards">${L.w.map((w, i) => `<div class="wcard"><div class="wtop"><b class="en">${esc(w[0])}</b><span class="o">${esc(w[2])}</span></div><p class="t">${esc(w[1])}</p><p class="ex">${esc(w[3])}<br><em>${esc(w[4])}</em></p><p class="use"><span>Günlük kullanım:</span> ${esc(w[5])}</p><div class="btns">${sayBtns(w[0], { slow: false })}<button class="mini-btn" data-addw="${i}">${srs.has(wid(i)) ? "Listede" : "+ Tekrar"}</button></div></div>`).join("")}</div>
+ </details>
+
+ <details class="sec" id="s7" open><summary><h2>7. Mini diyalog</h2></summary>
+  <div class="btns"><button class="btn small" id="playDlg">${ICON.play} Diyaloğu baştan dinle</button></div>
+  <ol class="dlg">${L.dl.map((x, i) => `<li data-li="${i}"><span class="sp">${x[0]}</span><div><b>${esc(x[1])}</b><span class="t">${esc(x[2])}</span></div><button class="mini-btn" data-say="${esc(x[1])}" aria-label="Dinle">${ICON.play}</button></li>`).join("")}</ol>
+  <p class="note">İki rolde de sesli canlandır. Daha uzun senaryolar için <a href="#konusma">Konuşma</a> sekmesine bak.</p>
+ </details>
+
+ <details class="sec" id="s8" open><summary><h2>8. Konuşma görevi</h2></summary>
+  <p class="task">${esc(L.s)}</p>
+  <div class="btns" data-rec-holder><button class="btn small rec" data-rec>${ICON.mic} Kendini kaydet</button></div>
+  <p class="note">${recOk() ? "Kaydın sadece bu cihazda çalınır, hiçbir yere gönderilmez." : "Bu tarayıcı ses kaydını desteklemiyor; telefonunun ses kaydedicisini kullan."}</p>
+ </details>
+
+ <details class="sec" id="s9" open><summary><h2>9. Dinleme ve telaffuz</h2></summary>
+  <div class="pron-tip"><b>Telaffuz odağı:</b> ${esc(L.p)}</div>
+  <div class="dict"><h3>Dikte: duyduğunu yaz</h3><p class="note">Bir cümle çalınır; duyduğunu yaz ve kontrol et.</p>
+   <div class="btns"><button class="btn small" id="dPlay">${ICON.play} Cümleyi çal</button><button class="btn small ghost" id="dSlow">${ICON.slow} Yavaş</button><button class="btn small ghost" id="dNew">Başka cümle</button></div>
+   <form id="dForm" class="tform"><input name="a" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Duyduğun cümle" aria-label="Duyduğun cümle"><button class="btn small" type="submit">Kontrol et</button></form><div id="dFb" class="tfb" aria-live="polite"></div></div>
+  <p class="note">Sesleri ayrıntılı çalışmak için <a href="#telaffuz">Telaffuz</a> sekmesi: TH, R, V/W, bağlantılı konuşma ve daha fazlası.</p>
+ </details>
+
+ <details class="sec" id="s10" open><summary><h2>10. Gün sonu testi</h2></summary><div id="test"></div></details>
+
+ <div class="finish">
+  <button class="btn fill big" id="finish">${dn ? `${ICON.check} Tamamlandı (${fmtDate(dn)}) · tekrar işaretle` : "Dersi tamamla"}</button>
+  <a class="btn" href="#ders-${Math.min(90, d + 1)}">Sonraki ders: Gün ${Math.min(90, d + 1)} ▶</a>
+ </div>
+ </div>
+</div></section>`, mount(root) {
+    S().last = { route: `ders-${d}` }; save(); markActive();
+    renderTest(root.querySelector("#test"), L);
+    root.querySelectorAll("[data-jump]").forEach(a => a.onclick = e => { e.preventDefault(); const s = root.querySelector("#" + a.dataset.jump); s.open = true; s.scrollIntoView({ behavior: "smooth" }); });
+    root.querySelector("#addWords").onclick = () => { let n = 0; L.w.forEach((w, i) => { if (srs.add(wid(i), w[0], w[1], w[2], `Gün ${d}`)) n++; }); root.querySelectorAll("[data-addw]").forEach(b => b.textContent = "Listede"); toast(n ? `${n} kelime tekrar listene eklendi.` : "Bu kelimeler zaten listende."); };
+    root.querySelectorAll("[data-addw]").forEach(b => b.onclick = () => { const i = +b.dataset.addw, w = L.w[i]; srs.add(wid(i), w[0], w[1], w[2], `Gün ${d}`); b.textContent = "Listede"; toast(`"${w[0]}" tekrar listende.`); });
+    // Diyaloğu sırayla dinle
+    root.querySelector("#playDlg").onclick = () => {
+      const lis = [...root.querySelectorAll(".dlg li")]; let i = 0;
+      const next = () => { lis.forEach(l => l.classList.remove("on")); if (i >= lis.length) return; lis[i].classList.add("on"); speak(L.dl[i][1], false, () => { i++; setTimeout(next, 350); }); };
+      next();
+    };
+    root.querySelector("[data-rec]").onclick = e => toggleRecord(e.currentTarget, toast);
+    // Dikte
+    let dk = d % 10;
+    const cur = () => L.e[dk];
+    root.querySelector("#dPlay").onclick = () => speak(cur()[0]);
+    root.querySelector("#dSlow").onclick = () => speak(cur()[0], true);
+    root.querySelector("#dNew").onclick = () => { dk = (dk + 3) % 10; root.querySelector("#dFb").innerHTML = ""; root.querySelector("#dForm").reset(); speak(cur()[0]); };
+    root.querySelector("#dForm").onsubmit = e => {
+      e.preventDefault(); const v = e.target.elements.a.value; if (!v.trim()) return toast("Önce duyduğunu yaz.");
+      const ok = matches(v, cur()[0]);
+      root.querySelector("#dFb").innerHTML = ok ? `<b class="good">Doğru!</b> ${esc(cur()[0])}` : `<b class="bad">Tam değil.</b> Cümle: <b>${esc(cur()[0])}</b> <span class="o">${esc(cur()[2])}</span> · ${esc(cur()[1])}`;
+    };
+    root.querySelector("#finish").onclick = () => {
+      S().done[d] = today(); save(); markActive();
+      let n = 0; L.w.forEach((w, i) => { if (srs.add(wid(i), w[0], w[1], w[2], `Gün ${d}`)) n++; });
+      L.n.forEach((x, i) => { if (srs.add(`N${d}-${i}`, x[0], x[1], x[2], `Gün ${d} ifade`)) n++; });
+      toast(`Gün ${d} tamamlandı! ${n ? n + " kelime ve kalıp tekrar listene eklendi." : ""}`);
+      root.querySelector("#finish").innerHTML = `${ICON.check} Tamamlandı (${fmtDate(today())})`;
+    };
+  }};
+}
+
+/* ---------------- GRAMER DİZİNİ ---------------- */
+export function grammar() {
+  return { title: "Gramer", html: `
+<section class="band"><div class="wrap">
+ <div class="head-row"><div><h1>Gramer konuları</h1><p class="lead">Kolaydan zora 37 konu. Her konu, programdaki ilgili günlerde formüller, 10 örnek, sık hatalar ve testle anlatılıyor.</p></div>
+ <div class="filters"><input type="search" id="gq" placeholder="Konu ara…" aria-label="Gramer konusu ara"><select id="gl" aria-label="Zorluk"><option value="0">Bütün seviyeler</option><option value="1">Kolay</option><option value="2">Orta</option><option value="3">Zor</option></select><label class="chk"><input type="checkbox" id="gt"> Türklerin zorlandıkları</label></div></div>
+ <div class="gcards" id="glist">${GRAMMAR.map((g, i) => `<article class="gcard" data-l="${g[3]}" data-t="${g[4]}" data-s="${esc((g[0] + " " + g[1]).toLocaleLowerCase("tr"))}">
+  <div class="ghead"><h3>${esc(g[0])}</h3><span class="lvl l${g[3]}">${["", "Kolay", "Orta", "Zor"][g[3]]}</span></div>
+  <p>${esc(g[1])}</p>${g[4] ? `<p class="tr-hard">Türkçe konuşanların sık zorlandığı konu: ekstra örnek ve hata notları var.</p>` : ""}
+  <div class="btns">${g[2].map(d => `<a class="chip ${S().done[d] ? "done" : ""}" href="#ders-${d}">Gün ${d}${S().tests[d] ? ` · %${S().tests[d].best}` : ""}</a>`).join("")}</div></article>`).join("")}</div>
+</div></section>`, mount(root) {
+    const f = () => { const q = root.querySelector("#gq").value.trim().toLocaleLowerCase("tr"), l = +root.querySelector("#gl").value, t = root.querySelector("#gt").checked;
+      root.querySelectorAll(".gcard").forEach(c => c.hidden = !((!q || c.dataset.s.includes(q)) && (!l || +c.dataset.l === l) && (!t || c.dataset.t === "1"))); };
+    root.querySelector("#gq").oninput = f; root.querySelector("#gl").onchange = f; root.querySelector("#gt").onchange = f;
+  }};
+}
