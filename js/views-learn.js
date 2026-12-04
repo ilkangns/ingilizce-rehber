@@ -2,7 +2,8 @@
 import { LESSONS, lesson, unitOf, PHASES, phaseOf } from "./data/lessons.js";
 import { U } from "./data/units.js";
 import GRAMMAR from "./data/grammar.js";
-import { esc, sayBtns, pp, ICON, toast, fmtMin, fmtDate, matches, $ } from "./ui.js";
+import { esc, sayBtns, pp, ICON, toast, fmtMin, fmtDate, matches, $, scFree, scBtn } from "./ui.js";
+import { scOk } from "./speakcheck.js";
 import { state, save, today, addDays, programDay, streak, markActive } from "./store.js";
 import * as srs from "./srs.js";
 import { speak, toggleRecord, recOk } from "./speech.js";
@@ -21,7 +22,7 @@ export const nextLesson = () => { for (let d = 1; d <= 90; d++) if (!S().done[d]
 /* ---------------- BUGÜN / PANEL ---------------- */
 export function home() {
   const day = programDay(), L = lesson(day), nx = nextLesson();
-  const st = srs.stats(), ts = testStats(), dc = doneCount(), sk = streak();
+  const st = srs.stats(), ts = testStats(), dc = doneCount(), sk = streak(), sp = S().speak || { n: 0, sum: 0, scored: 0 };
   const t = today(), todaySec = S().activity[t] || 0;
   const week = Array.from({ length: 7 }, (_, i) => { const d = addDays(t, i - 6); return { d, s: S().activity[d] || 0 }; });
   const maxS = Math.max(600, ...week.map(w => w.s));
@@ -59,6 +60,7 @@ export function home() {
    <div class="stat"><b>${ts.n ? "%" + ts.avg : "–"}</b><span>Ortalama test başarısı</span></div>
    <div class="stat ${st.due ? "warn" : ""}"><b>${st.due}</b><span>Tekrar bekleyen</span></div>
    <div class="stat"><b>${fmtMin(todaySec)}</b><span>Bugünkü çalışma süresi</span></div>
+   <div class="stat"><b>${sp.n}${sp.scored ? `<small> · %${Math.round(sp.sum / sp.scored)}</small>` : ""}</b><span>Konuşma kontrolü (deneme · ortalama)</span></div>
   </div>
   <div class="grid2 mt">
    <div class="panel">
@@ -86,7 +88,7 @@ export function home() {
     <li><time>0:03</time><div><b>Konu ve formüller</b><small>Türkçe açıklamayı oku, olumlu, olumsuz ve soru formülünü dinleyip tekrarla.</small></div></li>
     <li><time>0:07</time><div><b>10 örnek ve doğal ifadeler</b><small>Her cümleyi dinle, okunuşa bak, sesli tekrar et. Kısa kalıpları playphrase'de dizilerden dinle.</small></div></li>
     <li><time>0:12</time><div><b>Kelimeler ve diyalog</b><small>6 kelimeyi örnekleriyle öğren, diyaloğu iki rolde canlandır.</small></div></li>
-    <li><time>0:16</time><div><b>Konuşma ve telaffuz</b><small>Konuşma görevini yap, kendini kaydet ve dinle.</small></div></li>
+    <li><time>0:16</time><div><b>Konuşma ve telaffuz</b><small>Konuşma görevini "Konuş ve analiz et" ile yap; hatalarını gör, gerekirse Claude'a ayrıntılı analiz ettir.</small></div></li>
     <li><time>0:18</time><div><b>Gün sonu testi</b><small>9 soruluk testi çöz, sonra \"Dersi tamamla\"ya bas.</small></div></li>
    </ol>
    <div>
@@ -219,7 +221,8 @@ export function lessonView(d) {
 
  <details class="sec" id="s8" open><summary><h2>8. Konuşma görevi</h2></summary>
   <p class="task">${esc(L.s)}</p>
-  <div class="btns" data-rec-holder><button class="btn small rec" data-rec>${ICON.mic} Kendini kaydet</button></div>
+  <div class="sc-box" data-sc-host><div class="btns" data-rec-holder>${scFree(L.s)}<button class="btn small rec" data-rec>${ICON.mic} Sadece kaydet</button></div>
+  <p class="note">"Konuş ve analiz et" konuşmanı yazıya çevirir, Türkçe konuşanların sık yaptığı gramer hatalarını işaretler ve istersen metni ayrıntılı analiz için Claude'a gönderir. ${scOk() ? "" : "Bu tarayıcıda konuşma tanıma yok; söylediklerini yazarak kontrol edebilirsin."}</p></div>
   <p class="note">${recOk() ? "Kaydın sadece bu cihazda çalınır, hiçbir yere gönderilmez." : "Bu tarayıcı ses kaydını desteklemiyor; telefonunun ses kaydedicisini kullan."}</p>
  </details>
 
@@ -228,6 +231,8 @@ export function lessonView(d) {
   <div class="dict"><h3>Dikte: duyduğunu yaz</h3><p class="note">Bir cümle çalınır; duyduğunu yaz ve kontrol et.</p>
    <div class="btns"><button class="btn small" id="dPlay">${ICON.play} Cümleyi çal</button><button class="btn small ghost" id="dSlow">${ICON.slow} Yavaş</button><button class="btn small ghost" id="dNew">Başka cümle</button></div>
    <form id="dForm" class="tform"><input name="a" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Duyduğun cümle" aria-label="Duyduğun cümle"><button class="btn small" type="submit">Kontrol et</button></form><div id="dFb" class="tfb" aria-live="polite"></div></div>
+  <div class="dict" data-sc-host><h3>Söyle ve kontrol et</h3><p class="note">Cümleyi oku ve sesli söyle; hangi kelimeleri doğru, hangilerini farklı söylediğini gösterir.</p><p class="say-target" id="sTarget"><b class="en">${esc(L.e[(d + 4) % 10][0])}</b> <span class="t">${esc(L.e[(d + 4) % 10][1])}</span></p>
+   <div class="btns"><button class="mini-btn" id="sListen">${ICON.play}<span>Önce dinle</span></button>${scBtn(L.e[(d + 4) % 10][0], "Söyle ve kontrol et").replace('class="mini-btn sc"', 'class="btn small fill sc" id="sBtn"')}<button class="mini-btn" id="sNew"><span>Başka cümle</span></button></div></div>
   <p class="note">Sesleri ayrıntılı çalışmak için <a href="#telaffuz">Telaffuz</a> sekmesi: TH, R, V/W, bağlantılı konuşma ve daha fazlası.</p>
  </details>
 
@@ -257,6 +262,9 @@ export function lessonView(d) {
     root.querySelector("#dPlay").onclick = () => speak(cur()[0]);
     root.querySelector("#dSlow").onclick = () => speak(cur()[0], true);
     root.querySelector("#dNew").onclick = () => { dk = (dk + 3) % 10; root.querySelector("#dFb").innerHTML = ""; root.querySelector("#dForm").reset(); speak(cur()[0]); };
+    let sk = (d + 4) % 10;
+    root.querySelector("#sListen").onclick = () => speak(L.e[sk][0]);
+    root.querySelector("#sNew").onclick = () => { sk = (sk + 1) % 10; const e = L.e[sk]; root.querySelector("#sTarget").innerHTML = `<b class="en">${esc(e[0])}</b> <span class="t">${esc(e[1])}</span>`; root.querySelector("#sBtn").dataset.expected = e[0]; root.querySelector("#sBtn").closest("[data-sc-host]").querySelector(".scout")?.remove(); };
     root.querySelector("#dForm").onsubmit = e => {
       e.preventDefault(); const v = e.target.elements.a.value; if (!v.trim()) return toast("Önce duyduğunu yaz.");
       const ok = matches(v, cur()[0]);

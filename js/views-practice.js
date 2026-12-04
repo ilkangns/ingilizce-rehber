@@ -3,7 +3,8 @@ import { VOCAB } from "./data/lessons.js";
 import SCEN from "./data/scenarios.js";
 import PRON from "./data/pron.js";
 import { CS } from "./data/units.js";
-import { esc, sayBtns, CATS, ICON, toast, pp, fmtDate } from "./ui.js";
+import { esc, sayBtns, CATS, ICON, toast, pp, fmtDate, scBtn } from "./ui.js";
+import { scOk } from "./speakcheck.js";
 import { state, save, today, markActive } from "./store.js";
 import * as srs from "./srs.js";
 import { speak, stopSpeak, toggleRecord, recOk } from "./speech.js";
@@ -63,7 +64,7 @@ export function speakList() {
 <section class="band"><div class="wrap">
  <div class="head-row"><div><h1>Konuşma pratiği</h1><p class="lead">Gerçek hayattan 14 senaryo. Önce diyaloğu dinle, sonra bir karakteri seç: diğer karakter konuşur, sen kendi repliklerini söylersin.</p></div></div>
  <div class="scards">${SCEN.map((s, i) => `<a class="scard" href="#konusma-${s.id}"><span class="snum">${i + 1}</span><b>${esc(s.t)}</b><small>${esc(s.d)}</small><span class="smeta">${s.l.length} replik · ${esc(s.a)} ve ${esc(s.b)}</span></a>`).join("")}</div>
- <div class="panel mt"><h3>Nasıl çalışmalı?</h3><ol class="steps"><li><b>Dinle modu:</b> Bütün diyaloğu dinle, Türkçesini ve okunuşunu takip et.</li><li><b>Pratik modu:</b> \"${esc(SCEN[0].b)}\" rolünü seç. Sıra sana gelince Türkçesini görürsün; İngilizcesini sesli söyle, sonra \"Cevabı göster\" ile karşılaştır.</li><li><b>Kendini kaydet:</b> Her replikten sonra kaydedip dinle; ses tonunu orijinalle karşılaştır.</li><li><b>Rolleri değiştir:</b> Aynı senaryoyu diğer karakterle tekrar et.</li></ol></div>
+ <div class="panel mt"><h3>Nasıl çalışmalı?</h3><ol class="steps"><li><b>Dinle modu:</b> Bütün diyaloğu dinle, Türkçesini ve okunuşunu takip et.</li><li><b>Pratik modu:</b> \"${esc(SCEN[0].b)}\" rolünü seç. Sıra sana gelince Türkçesini görürsün; İngilizcesini sesli söyle, sonra \"Cevabı göster\" ile karşılaştır.</li><li><b>Söyle ve kontrol et:</b> Repliğini söyle; site konuşmanı yazıya çevirir, beklenen cümleyle kelime kelime karşılaştırır, yanlış duyulan kelimeler için telaffuz ipucu verir ve sık gramer hatalarını gösterir.</li><li><b>Kendini kaydet:</b> Ses tonunu orijinalle karşılaştırmak için kaydedip dinle.</li><li><b>Rolleri değiştir:</b> Aynı senaryoyu diğer karakterle tekrar et.</li></ol></div>
 </div></section>` };
 }
 
@@ -76,17 +77,17 @@ export function scenario(id) {
  <div class="seg" role="group" aria-label="Mod"><button data-mode="read" class="on">Dinle ve oku</button><button data-mode="A">Pratik: ${esc(s.a)} ol</button><button data-mode="B">Pratik: ${esc(s.b)} ol</button></div></div>
  <div class="btns"><button class="btn small" id="sPlay">${ICON.play} Baştan dinle</button><button class="btn small ghost" id="sStop">Durdur</button><label class="chk"><input type="checkbox" id="sTr" checked> Türkçeyi göster</label><label class="chk"><input type="checkbox" id="sOk" checked> Okunuşu göster</label></div>
  <ol class="sdlg" id="sd"></ol>
- <div class="practice-bar" id="pbar" hidden><button class="btn fill" id="pNext">Sonraki replik ▶</button><button class="btn" id="pShow">Cevabı göster</button><span data-rec-holder><button class="btn ghost rec" id="pRec">${ICON.mic} Kendini kaydet</button></span><button class="btn ghost" id="pRestart">Baştan başla</button></div>
+ <div class="practice-bar" id="pbar" hidden><div class="pcheck" id="pCheck" data-sc-host><button class="btn fill sc" id="pSay" data-sc data-expected="">${ICON.mic} Repliğini söyle ve kontrol et</button><p class="note" id="pHint"></p></div><button class="btn" id="pNext">Sonraki replik ▶</button><button class="btn" id="pShow">Cevabı göster</button><span data-rec-holder><button class="btn ghost rec" id="pRec">${ICON.mic} Kendini kaydet</button></span><button class="btn ghost" id="pRestart">Baştan başla</button></div>
  <p class="note">İlgili dersler: ${s.days.map(d => `<a href="#ders-${d}">Gün ${d}</a>`).join(", ")}</p>
 </div></section>`, mount(root) {
     let mode = "read", step = -1;
     const draw = () => {
       root.querySelector("#sd").innerHTML = s.l.map((l, i) => {
         const mine = mode !== "read" && l[0] === mode, hidden = mine && i > step - 1 && !(i < step);
-        return `<li class="sl ${l[0] === "A" ? "a" : "b"} ${mine ? "mine" : ""} ${mode !== "read" && i >= step ? (i === step ? "cur" : "later") : ""}" data-i="${i}">
+        return `<li data-sc-host class="sl ${l[0] === "A" ? "a" : "b"} ${mine ? "mine" : ""} ${mode !== "read" && i >= step ? (i === step ? "cur" : "later") : ""}" data-i="${i}">
         <span class="who">${esc(l[0] === "A" ? s.a : s.b)}</span>
         <div class="bub"><b class="en ${mine && i >= step ? "masked" : ""}">${esc(l[1])}</b><span class="o">${esc(l[3])}</span><span class="t">${esc(l[2])}</span></div>
-        <button class="mini-btn" data-say="${esc(l[1])}" aria-label="Dinle">${ICON.play}</button></li>`; }).join("");
+        <span class="lbtns"><button class="mini-btn" data-say="${esc(l[1])}" aria-label="Dinle">${ICON.play}</button>${mode === "read" ? scBtn(l[1], "") : ""}</span></li>`; }).join("");
       root.querySelector("#sd").classList.toggle("no-tr", !root.querySelector("#sTr").checked);
       root.querySelector("#sd").classList.toggle("no-ok", !root.querySelector("#sOk").checked);
       root.querySelector("#pbar").hidden = mode === "read";
@@ -97,7 +98,15 @@ export function scenario(id) {
       draw();
       const li = root.querySelector(`.sl[data-i="${step}"]`); li && li.scrollIntoView({ behavior: "smooth", block: "center" });
       if (s.l[step][0] !== mode) speak(s.l[step][1]);
+      // Sıra sendeyse konuşma kontrolünü bu replik için hazırla
+      const mine = s.l[step][0] === mode, pc = root.querySelector("#pCheck"), ps = root.querySelector("#pSay");
+      pc.querySelector(".scout")?.remove();
+      ps.hidden = !mine; ps.dataset.expected = mine ? s.l[step][1] : "";
+      root.querySelector("#pHint").textContent = mine ? (scOk() ? "Sıra sende: Türkçesine bakıp İngilizcesini söyle. %80 ve üstü doğru sayılır, replik açılır." : "Sıra sende: İngilizcesini sesli söyle, sonra \"Cevabı göster\". Bu tarayıcıda konuşma tanıma yok; yazarak kontrol edebilirsin.") : "Karşı taraf konuşuyor; dinle ve \"Sonraki\"ye bas.";
     };
+    root.querySelector("#pCheck").addEventListener("sc-result", e => {
+      if (e.detail.score !== null && e.detail.score >= 80) { const el = root.querySelector(`.sl[data-i="${step}"] .masked`); if (el) el.classList.remove("masked"); toast(`%${e.detail.score} doğru! Sonraki repliğe geçebilirsin.`); }
+    });
     root.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { mode = b.dataset.mode; root.querySelectorAll("[data-mode]").forEach(x => x.classList.toggle("on", x === b)); stopSpeak(); step = -1; draw(); if (mode !== "read") advance(); });
     root.querySelector("#pNext").onclick = advance;
     root.querySelector("#pShow").onclick = () => { const el = root.querySelector(`.sl[data-i="${step}"] .masked`); if (el) { el.classList.remove("masked"); speak(s.l[step][1]); } else toast("Bu replik karşı tarafın; dinleyip \"Sonraki\"ye bas."); };
@@ -123,7 +132,7 @@ export function pron() {
  </details>`).join("")}
  <details class="sec" id="p-cs-table" open><summary><h2>Dizilerde neden anlamıyorsun: 12 birleşme</h2></summary>
   <p class="big-text">Yazıda \"going to\" görürsün ama dizide \"gana\" duyarsın. Bu birleşmeleri tanırsan dizilerin yarısı birden açılır. Her birini playphrase'de dinle ve aynı hızda söylemeye çalış.</p>
-  <div class="scroll"><table class="stack"><thead><tr><th>Yazılan</th><th>Duyulan</th><th>Okunuş</th><th>Örnek</th><th></th></tr></thead><tbody>${CS.map(c => `<tr><td data-l="Yazılan">${esc(c[0])}</td><td data-l="Duyulan"><b>${esc(c[1])}</b></td><td data-l="Okunuş" class="o">${esc(c[2])}</td><td data-l="Örnek">${esc(c[3])}</td><td><div class="btns">${sayBtns(c[3], { slow: false })}</div></td></tr>`).join("")}</tbody></table></div>
+  <div class="scroll"><table class="stack"><thead><tr><th>Yazılan</th><th>Duyulan</th><th>Okunuş</th><th>Örnek</th><th></th></tr></thead><tbody>${CS.map(c => `<tr><td data-l="Yazılan">${esc(c[0])}</td><td data-l="Duyulan"><b>${esc(c[1])}</b></td><td data-l="Okunuş" class="o">${esc(c[2])}</td><td data-l="Örnek">${esc(c[3])}</td><td><div class="btns">${sayBtns(c[3], { slow: false, sc: false })}</div></td></tr>`).join("")}</tbody></table></div>
  </details>
 </div></section>`, mount(root) {
     root.querySelectorAll("[data-go]").forEach(a => a.onclick = e => { e.preventDefault(); const s = root.querySelector("#p-" + a.dataset.go); s.open = true; s.scrollIntoView({ behavior: "smooth" }); });

@@ -20,6 +20,7 @@ export const sayBtns = (en, opts = {}) => {
   let h = `<button class="mini-btn" data-say="${e}" aria-label="Dinle: ${e}">${ICON.play}<span>Dinle</span></button>`;
   if (opts.slow !== false) h += `<button class="mini-btn" data-say="${e}" data-slow="1" aria-label="Yavaş dinle">${ICON.slow}<span>Yavaş</span></button>`;
   if (opts.pp !== false && ppFits(en)) h += `<a class="mini-btn pp" href="${pp(en)}" target="_blank" rel="noopener">${ICON.film}<span>Dizide izle</span></a>`;
+  if (opts.sc !== false) h += scBtn(en);
   if (opts.fav) h += `<button class="mini-btn" data-fav="${e}" data-favtr="${esc(opts.fav)}" aria-label="Deftere ekle">${ICON.star}<span>Deftere</span></button>`;
   return h;
 };
@@ -53,3 +54,7 @@ export function norm(s) {
   return t.replace(/\s+/g, " ").trim();
 }
 export const matches = (input, answers) => answers.split("|").some(a => norm(a) === norm(input));
+
+// Konuşma kontrolü düğmeleri (speakcheck.js etkinlik yöneticisinde dinlenir)
+export const scBtn = (en, label = "Söyle") => `<button class="mini-btn sc" data-sc data-expected="${esc(en)}" aria-label="Söyle ve kontrol et: ${esc(en)}">${ICON.mic}<span>${label}</span></button>`;
+export const scFree = (task, label = "Konuş ve analiz et") => `<button class="btn small fill sc" data-sc data-free="1" data-task="${esc(task)}">${ICON.mic} ${label}</button>`;

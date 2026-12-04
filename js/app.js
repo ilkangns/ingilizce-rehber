@@ -3,6 +3,7 @@ import { load, save, state, startTimer, programDay } from "./store.js";
 import { applyTheme, toggleTheme } from "./theme.js";
 import { speak } from "./speech.js";
 import { toast } from "./ui.js";
+import { startCheck } from "./speakcheck.js";
 import * as srs from "./srs.js";
 import { home, program, lessonView, grammar } from "./views-learn.js";
 import { vocab, speakList, scenario, pron, review } from "./views-practice.js";
@@ -53,6 +54,8 @@ function drawNav(active) {
 
 // Ortak düğmeler: dinle, yavaş dinle, deftere ekle
 document.addEventListener("click", e => {
+  const sc = e.target.closest("[data-sc]");
+  if (sc) { e.preventDefault(); startCheck(sc); return; }
   const say = e.target.closest("[data-say]");
   if (say) { e.preventDefault(); if (!speak(say.dataset.say, !!say.dataset.slow)) toast("Bu tarayıcı sesli okumayı desteklemiyor."); return; }
   const fav = e.target.closest("[data-fav]");
