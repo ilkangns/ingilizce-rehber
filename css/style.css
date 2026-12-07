@@ -667,3 +667,15 @@ main:focus-visible{outline:none}
 }
 @media(max-width:760px){.tch-ctrl{bottom:calc(61px + env(safe-area-inset-bottom))}}
 @media(max-width:760px){.tm{scroll-margin-bottom:205px}}
+/* Yapay zekâ öğretmen */
+.tai .ph{margin-bottom:4px}.tai p{margin:4px 0 8px}
+.tai details{margin-top:6px}.tai summary{cursor:pointer;font-weight:600}
+.tai form{margin:10px 0 6px}
+.pill.bad{background:var(--bad-soft);color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,var(--line))}
+.linkbtn{background:none;border:0;padding:0;color:var(--red-ink);text-decoration:underline;cursor:pointer;font:inherit}
+.tcard.ai{border-style:dashed;border-color:color-mix(in srgb,var(--blue) 50%,var(--line))}
+.tcard.ai .tc-k{color:var(--blue)}
+.tmode{margin:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+.tsug{margin:8px 0 0;font-size:14px;background:var(--good-soft);border-radius:8px;padding:6px 10px}
+.tsug .mini-btn{margin-left:4px}
+#tErr p{margin:0}#tErr .btns{margin-top:8px}
