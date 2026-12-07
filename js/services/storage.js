@@ -61,8 +61,9 @@ export function toRecords(S) {
     daily: Object.entries(S.activity || {}).map(([date, sec]) => ({ date, studySec: sec })),
     notes: (S.fav || []).map((f, i) => ({ id: i, en: f[0], tr: f[1] || "" })),
     profile: [{ key: "units", value: S.units || {} }, { key: "quizBest", value: S.quizBest || 0 }, { key: "speak", value: S.speak || null }],
-    history: S.history || [],
-    mistakes: S.mistakes || []
+    // Otomatik artan anahtarlı store'lar: kimlik kayıtta tutulur ki geri okunan veri birebir aynı olsun
+    history: (S.history || []).map((r, i) => ({ ...r, id: Number.isInteger(r.id) ? r.id : i + 1 })),
+    mistakes: (S.mistakes || []).map((r, i) => ({ ...r, id: Number.isInteger(r.id) ? r.id : i + 1 }))
   };
 }
 export function fromRecords(R, base = DEF()) {
@@ -80,7 +81,8 @@ export function fromRecords(R, base = DEF()) {
 
 // Karşılaştırma için anahtarları sıralı JSON
 const canon = v => JSON.stringify(v, (k, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, key) => (o[key] = x[key], o), {}) : x);
-const dataPart = S => ({ done: S.done, tests: S.tests, srs: S.srs, activity: S.activity, fav: S.fav, units: S.units, quizBest: S.quizBest || 0, speak: S.speak || null });
+// Doğrulamada karşılaştırılan veri: 8 veri deposunun tamamı (history ve mistakes dahil)
+const dataPart = S => { const R = toRecords(S); return { done: S.done, tests: S.tests, srs: S.srs, activity: S.activity, fav: S.fav, units: S.units, quizBest: S.quizBest || 0, speak: S.speak || null, history: R.history, mistakes: R.mistakes }; };
 
 /* ---------------- Doğrulama ---------------- */
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -97,8 +99,8 @@ const VALID = {
   profile: r => (r.key === "units" && r.value && typeof r.value === "object" && !Array.isArray(r.value) && Object.entries(r.value).every(([k, v]) => isInt(+k, 0, 11) && typeof v === "boolean"))
     || (r.key === "quizBest" && isInt(r.value, 0, 100))
     || (r.key === "speak" && (r.value === null || (r.value && ["n", "sum", "scored", "issues"].every(k => r.value[k] === undefined || isNum(r.value[k], 0, 1e9))))),
-  history: r => r && typeof r === "object" && isStr(r.type, 40, 1),
-  mistakes: r => r && typeof r === "object" && isStr(r.ruleId, 80, 1)
+  history: r => isInt(r.id, 1, 1e9) && isStr(r.type, 40, 1),
+  mistakes: r => isInt(r.id, 1, 1e9) && isStr(r.ruleId, 80, 1)
 };
 function validSettings(s) {
   const out = DEF().settings; if (!s || typeof s !== "object") return { settings: out, start: null };
@@ -133,7 +135,9 @@ function legacyToRecords(obj) {
     fav: Array.isArray(obj.fav) ? obj.fav.filter(f => Array.isArray(f)) : [],
     units: obj.units && typeof obj.units === "object" ? obj.units : {},
     activity: obj.activity && typeof obj.activity === "object" ? obj.activity : {},
-    quizBest: obj.quizBest || 0, speak: obj.speak || null
+    quizBest: obj.quizBest || 0, speak: obj.speak || null,
+    history: Array.isArray(obj.history) ? obj.history.filter(r => r && typeof r === "object" && !Array.isArray(r)) : [],
+    mistakes: Array.isArray(obj.mistakes) ? obj.mistakes.filter(r => r && typeof r === "object" && !Array.isArray(r)) : []
   });
   return toRecords(S);
 }
@@ -375,8 +379,9 @@ export async function flush() {
   const R = toRecords(S), H = hashes(R);
   const changed = DATA_STORES.filter(st => H[st] !== lastHash[st]);
   const now = Date.now();
+  // Değişiklik yoksa acil kopyanın zamanını ileri alma (yoksa sonraki açılışta gereksiz yere "daha yeni" sanılır)
+  if (!changed.length) { writeMirror(S, info.lastWrite || now); return; }
   writeMirror(S, now);
-  if (!changed.length) return;
   flushing = (async () => {
     try {
       await writeStores(R, changed, { lastWrite: now });
@@ -398,6 +403,12 @@ if (typeof document !== "undefined") {
 }
 
 /* ---------------- Yedekleme ---------------- */
+// Gerçekten boş yedek: bütün bölümler var ama kullanıcı ilerlemesi yok (profil yalnızca varsayılan değerlerde)
+function isEmptyData(R) {
+  if (DATA_STORES.some(st => st !== "profile" && R[st].length)) return false;
+  const p = Object.fromEntries(R.profile.map(r => [r.key, r.value]));
+  return !Object.values(p.units || {}).some(Boolean) && !p.quizBest && !(p.speak && p.speak.n);
+}
 export function exportBackup(S) {
   const R = toRecords(S);
   return { app: APP_ID, schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString(), settings: { ...S.settings, start: S.start }, stores: R, counts: Object.fromEntries(DATA_STORES.map(st => [st, R[st].length])) };
@@ -414,16 +425,24 @@ export function parseBackup(text) {
   if (obj.app === APP_ID) {
     if (!isInt(obj.schemaVersion, 1, 1000)) throw new Error("Yedekte şema sürümü yok ya da geçersiz.");
     if (obj.schemaVersion > SCHEMA_VERSION) throw new Error(`Bu yedek daha yeni bir uygulama sürümünden (şema ${obj.schemaVersion}); bu sürüm şema ${SCHEMA_VERSION}'e kadar okuyabiliyor. Sayfayı yenileyip tekrar dene.`);
-    if (!obj.stores || typeof obj.stores !== "object") throw new Error("Yedekte veri bölümü (stores) yok.");
+    if (!obj.stores || typeof obj.stores !== "object" || Array.isArray(obj.stores)) throw new Error("Yedekte veri bölümü (stores) yok.");
+    // Beklenen 8 veri deposunun hepsi bulunmalı ve dizi olmalı; eksik ya da hatalı bölüm varsa yedek reddedilir
+    const missing = DATA_STORES.filter(st => !(st in obj.stores)), notArray = DATA_STORES.filter(st => st in obj.stores && !Array.isArray(obj.stores[st]));
+    if (missing.length) throw new Error(`Yedekte eksik veri bölümü var: ${missing.join(", ")}. Eksik bir yedek mevcut verinin silinmesine yol açabileceği için kabul edilmiyor.`);
+    if (notArray.length) throw new Error(`Yedekte hatalı biçimli veri bölümü var: ${notArray.join(", ")} (liste olmalı).`);
     R = obj.stores; settings = obj.settings; fmt = `şema ${obj.schemaVersion}`;
   } else if (obj.v === 2 && (obj.done || obj.srs || obj.tests || obj.fav)) {
+    // Eski sürüm yedeği: o sürümün her zaman yazdığı bölümler de zorunlu
+    const isObj = v => v && typeof v === "object" && !Array.isArray(v);
+    const bad = ["done", "tests", "srs"].filter(k => !isObj(obj[k])).concat(Array.isArray(obj.fav) ? [] : ["fav"]);
+    if (bad.length) throw new Error(`Eski sürüm yedeğinde eksik ya da hatalı bölüm var: ${bad.join(", ")}.`);
     R = legacyToRecords(obj); settings = { ...(obj.settings || {}), start: obj.start }; fmt = "eski sürüm yedeği (v2)";
   } else throw new Error("Bu dosya İngilizce 90 Gün uygulamasına ait bir yedek değil.");
   const f = filterRecords(R);
   const given = DATA_STORES.reduce((a, st) => a + (Array.isArray(R[st]) ? R[st].length : 0), 0);
   if (given > 0 && f.total === 0) throw new Error("Yedekteki kayıtların hiçbiri doğrulamadan geçmedi; dosya bozuk ya da uyumsuz.");
   const vs = validSettings(settings);
-  return { records: f.records, skipped: f.skipped, total: f.total, settings: vs.settings, start: vs.start, fmt, exportedAt: isStr(obj.exportedAt, 40) ? obj.exportedAt : null };
+  return { records: f.records, skipped: f.skipped, total: f.total, empty: isEmptyData(f.records), settings: vs.settings, start: vs.start, fmt, exportedAt: isStr(obj.exportedAt, 40) ? obj.exportedAt : null };
 }
 
 // Doğrulanmış yedeği uygula: önce mevcut veriyi geri alma için sakla, sonra hepsini yaz ve geri okuyarak kontrol et
@@ -440,7 +459,7 @@ export async function applyBackup(parsed, current) {
       await writeStores(toRecords(current), DATA_STORES, { lastWrite: Date.now() });
       throw new Error("Yedek yazıldı ama doğrulanamadı; önceki verin geri konuldu.");
     }
-    lastHash = hashes(parsed.records);
+    lastHash = hashes(parsed.records); info.lastWrite = Date.now();
   }
   writeSettings(S); writeMirror(S);
   if (mode === "local") lsSet(LEGACY_KEY, JSON.stringify(S));

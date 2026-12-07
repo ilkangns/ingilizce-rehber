@@ -193,8 +193,8 @@ function mountBackup(root) {
     box.innerHTML = `<div class="panel import-check"><h3>Yedek doğrulandı</h3><p>${esc(p.fmt)}${p.exportedAt ? ` · ${esc(new Date(p.exportedAt).toLocaleString("tr-TR"))}` : ""}</p>
       <p>${n.lessons.length} tamamlanan ders · ${n.testResults.length} test · ${n.vocab.length} tekrar kartı · ${n.notes.length} defter kalıbı · ${n.daily.length} çalışma günü</p>
       ${skipped ? `<p class="note">${skipped} geçersiz kayıt atlanacak.</p>` : ""}
-      <p><b>Geri yüklersen şu anki verin bu yedekle değiştirilir.</b> Önceki veri saklanır; istersen geri alabilirsin.</p>
-      <div class="btns"><button class="btn fill" id="bApply">Geri yükle</button><button class="btn ghost" id="bCancel">Vazgeç</button></div></div>`;
+      ${p.empty ? `<p class="warnbox">Bu yedek geçerli ama BOŞ: içinde hiç ilerleme yok. Geri yüklersen şu anki bütün ilerlemen silinir. Önceki veri saklanır ve geri alınabilir.</p>` : `<p><b>Geri yüklersen şu anki verin bu yedekle değiştirilir.</b> Önceki veri saklanır; istersen geri alabilirsin.</p>`}
+      <div class="btns"><button class="btn ${p.empty ? "bad" : "fill"}" id="bApply">${p.empty ? "Boş yedeği yükle (ilerlemem silinsin)" : "Geri yükle"}</button><button class="btn ghost" id="bCancel">Vazgeç</button></div></div>`;
     box.querySelector("#bCancel").onclick = () => { box.innerHTML = ""; };
     box.querySelector("#bApply").onclick = async () => {
       try { const r = await applyBackup(p); applyTheme(); toast(r.savedUndo ? "Yedek geri yüklendi. İstersen geri alabilirsin." : "Yedek geri yüklendi."); box.innerHTML = `<p class="okbox">Yedek geri yüklendi ve doğrulandı.</p>`; drawStatus(); }
