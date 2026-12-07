@@ -25,13 +25,16 @@
  <nav class="nav" id="nav" aria-label="Ana menü"></nav>
 </header>
 <div id="storeNotice" class="store-notice" role="status" hidden></div>
-<main id="app" tabindex="-1"><noscript><p style="padding:24px">Bu uygulama JavaScript ile çalışır. Lütfen tarayıcında JavaScript'i aç.</p></noscript></main>
+<main id="app" tabindex="-1"><div class="wrap band" id="bootState"><div class="state-box loading" role="status"><span class="spin" aria-hidden="true"></span><div><p class="state-t">Uygulama yükleniyor…</p></div></div></div><noscript><p style="padding:24px">Bu uygulama JavaScript ile çalışır. Lütfen tarayıcında JavaScript'i aç.</p></noscript></main>
 <footer class="foot">
  <div class="wrap">
   <p><b>İngilizce 90 Gün</b> · Okunuşlar Türkçe harflerle yaklaşık yazılmıştır; asıl ölçü dinlediğin gerçek sestir. Dizi kesitleri <a href="https://www.playphrase.me/" target="_blank" rel="noopener">playphrase.me</a> sitesinde açılır.</p>
   <p class="note">İlerlemen bu tarayıcıda saklanır. Cihaz değiştirirken Araçlar › Yedekleme'den JSON yedeği al.</p>
  </div>
 </footer>
+<nav class="bnav" id="bnav" aria-label="Alt menü"></nav>
+<div class="more-sheet" id="moreSheet" hidden><p class="more-h">Diğer bölümler</p><nav id="moreList" aria-label="Diğer bölümler"></nav></div>
+<script src="js/boot-check.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

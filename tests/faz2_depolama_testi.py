@@ -34,7 +34,7 @@ with sync_playwright() as p:
     check("1c Meta: doğrulandı ve kaynak kaydedildi", meta.get("verified") is True and "ing90v2" in meta.get("migratedFrom",""), meta.get("migratedFrom"))
     check("1d Eski localStorage kopyası silinmedi", pg.evaluate("!!localStorage.getItem('ing90v2')"))
     check("1e Ayarlar taşındı (koyu tema, hız)", pg.evaluate("document.documentElement.dataset.theme")=="dark" and st["settings"]["rate"]==0.85)
-    check("1f Panel taşınan ilerlemeyi gösteriyor", "4/90" in pg.locator(".stats").inner_text().replace("\n",""))
+    check("1f Panel taşınan ilerlemeyi gösteriyor", "4/90" in pg.locator(".sum").inner_text().replace("\n",""))
     # ---------- 2. Yenilemede ilerleme korunuyor ----------
     pg.goto(BASE+"/#ders-5"); pg.wait_for_selector("#finish"); pg.click("#finish"); pg.wait_for_timeout(700)
     pg.evaluate("location.hash='#kelimeler'"); pg.wait_for_selector(".vcard"); pg.locator("[data-rev]").first.click(); pg.wait_for_timeout(500)
@@ -126,7 +126,7 @@ with sync_playwright() as p:
     pg.goto(BASE+"/#bugun"); pg.wait_for_selector(".stats"); pg.wait_for_timeout(400)
     note=pg.locator("#storeNotice").inner_text()
     check("6a IndexedDB yokken anlaşılır uyarı gösteriliyor", "IndexedDB kullanılamıyor" in note, note[:80])
-    check("6b Yedek modda eski veri görünüyor", "4/90" in pg.locator(".stats").inner_text().replace("\n",""))
+    check("6b Yedek modda eski veri görünüyor", "4/90" in pg.locator(".sum").inner_text().replace("\n",""))
     pg.goto(BASE+"/#ders-9"); pg.wait_for_selector("#finish"); pg.click("#finish"); pg.wait_for_timeout(600); pg.reload(); pg.wait_for_timeout(700)
     check("6c Yedek modda kayıt yenilemeden sonra korunuyor", "9" in pg.evaluate(STATE)["done"])
     pg.goto(BASE+"/#araclar"); pg.wait_for_selector(".kv"); check("6d Araçlar'da depo modu gösteriliyor", "localStorage (yedek mod" in pg.locator("#bStatus").inner_text())

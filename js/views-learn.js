@@ -1,5 +1,7 @@
 // Panel, ders programı, günlük ders ve gramer dizini
-import { LESSONS, lesson, unitOf, PHASES, phaseOf } from "./data/lessons.js";
+import { LESSONS, lesson, unitOf, PHASES, phaseOf, VOCAB } from "./data/lessons.js";
+import SCEN from "./data/scenarios.js";
+import PRON from "./data/pron.js";
 import { U } from "./data/units.js";
 import GRAMMAR from "./data/grammar.js";
 import { esc, sayBtns, pp, ICON, toast, fmtMin, fmtDate, matches, $, scFree, scBtn } from "./ui.js";
@@ -20,17 +22,50 @@ const unitScores = () => U.map((u, i) => {
 export const nextLesson = () => { for (let d = 1; d <= 90; d++) if (!S().done[d]) return d; return 90; };
 
 /* ---------------- BUGÜN / PANEL ---------------- */
+const ic = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const MOD_IC = {
+  dersler: ic('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>'),
+  bolumler: ic('<path d="M4 5h6a2 2 0 012 2v13a2 2 0 00-2-2H4zM20 5h-6a2 2 0 00-2 2v13a2 2 0 012-2h6z"/>'),
+  gramer: ic('<path d="M4 20l5-14h2l5 14M6.5 14h7M17 8h4M19 6v4"/>'),
+  kelimeler: ic('<rect x="3" y="6" width="13" height="14" rx="2"/><path d="M8 3h11a2 2 0 012 2v12"/>'),
+  konusma: ic('<path d="M21 12a8 8 0 01-11.6 7.1L4 20l1.1-4.4A8 8 0 1121 12z"/>'),
+  telaffuz: ic('<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>'),
+  tekrar: ic('<path d="M20 12a8 8 0 11-2.3-5.7M20 4v5h-5"/>'),
+  araclar: ic('<path d="M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>')
+};
 export function home() {
   const day = programDay(), L = lesson(day), nx = nextLesson();
   const st = srs.stats(), ts = testStats(), dc = doneCount(), sk = streak(), sp = S().speak || { n: 0, sum: 0, scored: 0 };
   const t = today(), todaySec = S().activity[t] || 0;
-  const week = Array.from({ length: 7 }, (_, i) => { const d = addDays(t, i - 6); return { d, s: S().activity[d] || 0 }; });
-  const maxS = Math.max(600, ...week.map(w => w.s));
+  const pct = Math.round(dc / 90 * 100);
+  const DAYS = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
+  const week = Array.from({ length: 7 }, (_, i) => { const d = addDays(t, i - 6); const [y, m, dd] = d.split("-").map(Number); return { d, s: S().activity[d] || 0, lbl: i === 6 ? "Bugün" : DAYS[new Date(y, m - 1, dd).getDay()] }; });
+  const maxS = Math.max(1500, ...week.map(w => w.s));
+  const weekSec = week.reduce((a, w) => a + w.s, 0), activeDays = week.filter(w => w.s >= 60).length;
+  // Günlük hedefler: yalnızca kayıtlı veriden (süre, ders, tekrar kartları) hesaplanır
+  const reviewedToday = Object.values(S().srs).filter(v => v.last === t).length, noCards = !st.total;
+  const goals = [
+    { t: "20 dakika çalış", d: `${fmtMin(todaySec)} / 20 dk`, done: todaySec >= 1200, p: Math.min(100, Math.round(todaySec / 1200 * 100)) },
+    { t: `Gün ${day} dersini tamamla`, d: S().done[day] ? `Tamamlandı · ${fmtDate(S().done[day])}` : esc(L.t), done: !!S().done[day], href: `#ders-${day}`, cta: "Derse git" },
+    ...(noCards ? [] : [{ t: "Tekrar kartlarını bitir", d: st.due ? `${st.due} kart bekliyor${reviewedToday ? ` · bugün ${reviewedToday} kart çalıştın` : ""}` : `Bekleyen kart yok${reviewedToday ? ` · bugün ${reviewedToday} kart çalıştın` : ""}`, done: !st.due, href: "#tekrar", cta: "Tekrara git" }])
+  ];
+  const goalsDone = goals.filter(g => g.done).length;
+  const fresh = !dc && weekSec < 60 && !st.total;
+  const unitsDone = Object.values(S().units).filter(Boolean).length, favN = S().fav.length;
+  const mods = [
+    { k: "dersler", t: "Dersler", d: "90 günlük program: her gün konu, örnekler, diyalog ve test.", p: pct, s: `${dc}/90 ders tamamlandı` },
+    { k: "bolumler", t: "Bölümler", d: "12 bölümün konu özetleri, kalıpları ve alıştırmaları.", p: Math.round(unitsDone / U.length * 100), s: `${unitsDone}/${U.length} bölüm işaretlendi` },
+    { k: "gramer", t: "Gramer", d: `${GRAMMAR.length} konu: formüller, örnekler ve sık yapılan hatalar.`, s: "Konu dizini" },
+    { k: "kelimeler", t: "Kelimeler", d: `${VOCAB.length} kelime, 16 kategori, okunuş ve örnek cümle.`, p: st.total ? Math.round(st.learned / st.total * 100) : undefined, s: st.total ? `${st.learned} öğrenildi · ${st.total} kart listede` : "Henüz kart eklenmedi" },
+    { k: "konusma", t: "Konuşma", d: `${SCEN.length} günlük hayat senaryosu ile sesli pratik.`, s: sp.n ? `${sp.n} konuşma kontrolü yapıldı` : "Henüz konuşma kontrolü yok" },
+    { k: "telaffuz", t: "Telaffuz", d: `${PRON.length} ses konusu: dinle, tekrarla, karşılaştır.`, s: "Ses konuları" },
+    { k: "tekrar", t: "Tekrar", d: "Aralıklı tekrar ile kelime ve kalıpları unutma.", badge: st.due || "", s: st.total ? (st.due ? `${st.due} kart bugün bekliyor` : "Bugünlük tekrar bitti") : "Liste boş" },
+    { k: "araclar", t: "Araçlar", d: "Arama, düzensiz fiiller, kalıp defteri, genel test, yedekleme.", s: favN ? `Kalıp defterinde ${favN} kalıp` : "Yedekleme ve ayarlar burada" }
+  ];
   const us = unitScores().filter(u => u.avg !== null);
   const strong = us.filter(u => u.avg >= 80), weak = us.filter(u => u.avg < 60);
   const last = S().last.route;
   const resume = last && last !== "bugun" && last !== `ders-${day}`;
-  const pct = Math.round(dc / 90 * 100);
   return { title: "Bugün", html: `
 <section class="hero-band">
  <div class="wrap hero-grid">
@@ -48,31 +83,54 @@ export function home() {
   ${tvHtml()}
  </div>
 </section>
-<section class="band">
+<section class="band" aria-labelledby="hOzet">
  <div class="wrap">
-  <h2>İlerleme panelin</h2>
-  <div class="stats">
+  <div class="sec-head"><h2 id="hOzet">Bugünün özeti</h2><p class="note">${fmtDate(t)} · Program günü ${day}/90</p></div>
+  ${fresh ? `<div class="state-box"><div class="state-ic" aria-hidden="true">${ICON.play}</div><div><h3>Henüz çalışma kaydın yok</h3><p>İlk dersi bitirdiğinde ve çalıştıkça süre, seri, hedefler ve haftalık grafik burada dolacak.</p><a class="btn fill" href="#ders-${nx}">Gün ${nx} dersiyle başla</a></div></div>` : ""}
+  <div class="sum">
+   <div class="sum-i"><span>Bugünkü çalışma</span><b>${fmtMin(todaySec)}</b><small>Hedef 20 dk</small></div>
+   <div class="sum-i"><span>Tamamlanan ders</span><b>${dc}<small>/90</small></b><small>%${pct} ilerleme</small></div>
+   <div class="sum-i"><span>Çalışma serisi</span><b>${sk}<small> gün</small></b><small>${sk ? (todaySec ? "Bugün de çalıştın" : "Bugün çalışırsan devam eder") : "Bugün başlat"}</small></div>
+   <div class="sum-i ${st.due ? "warn" : ""}"><span>Tekrar bekleyen</span><b>${st.due}</b><small>${st.total ? `${st.total} kartın var` : "Henüz kart yok"}</small></div>
+  </div>
+  <div class="grid2 mt-s">
+   <div class="panel">
+    <div class="ph"><h3>Günlük hedefler</h3><span class="pill ${goalsDone === goals.length ? "ok" : ""}">${goalsDone}/${goals.length} tamam</span></div>
+    <ul class="goals">${goals.map(g => `<li class="${g.done ? "done" : ""}"><span class="gchk" aria-hidden="true">${g.done ? ICON.check : ""}</span><div><b>${g.t}</b><small>${g.d}</small>${g.p !== undefined ? `<div class="gbar" role="progressbar" aria-label="${g.t}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${g.p}"><i style="width:${g.p}%"></i></div>` : ""}</div><span class="sr-only">${g.done ? "Tamamlandı" : "Tamamlanmadı"}</span>${!g.done && g.href ? `<a class="mini-btn" href="${g.href}">${g.cta}</a>` : ""}</li>`).join("")}</ul>
+    ${noCards ? `<p class="note">Tekrar hedefi, ilk dersini tamamlayınca kelime kartların eklendiğinde başlar.</p>` : ""}
+   </div>
+   <div class="panel">
+    <div class="ph"><h3>Bu hafta</h3>${weekSec >= 60 ? `<span class="pill">${fmtMin(weekSec)} · ${activeDays}/7 gün</span>` : ""}</div>
+    ${weekSec >= 60 ? `<div class="wchart" role="img" aria-label="Son 7 günün çalışma süresi: ${week.map(w => `${w.lbl} ${fmtMin(w.s)}`).join(", ")}">
+     <div class="wgoal" style="bottom:calc(40px + (100% - 40px) * ${(1200 / maxS).toFixed(4)})"><span>20 dk</span></div>
+     ${week.map(w => `<div class="wcol${w.d === t ? " now" : ""}"><div class="wbar"><span class="${w.s >= 1200 ? "hit" : ""}" style="height:${w.s ? Math.max(3, Math.round(w.s / maxS * 100)) : 0}%"></span></div><span class="wlbl"><small>${w.lbl}</small><em>${w.s >= 60 ? Math.round(w.s / 60) : "–"}</em></span></div>`).join("")}
+    </div>
+    <p class="note">Dakika olarak; sayfa açık ve ekranda görünürken geçen süre sayılır. Çizgi günlük 20 dakika hedefi.</p>` :
+    `<div class="state-box sm"><div><b>Bu hafta henüz çalışma kaydı yok.</b><p class="note">Uygulama açıkken geçen süre her gün buraya eklenir.</p></div></div>`}
+   </div>
+  </div>
+ </div>
+</section>
+<section class="band alt" aria-labelledby="hMod">
+ <div class="wrap">
+  <h2 id="hMod">Öğrenme modülleri</h2>
+  <div class="mods">${mods.map(m => `<a class="mod" href="#${m.k}"><span class="mod-ic" aria-hidden="true">${MOD_IC[m.k] || ""}</span><span class="mod-t">${m.t}${m.badge ? ` <span class="badge">${m.badge}</span>` : ""}</span><span class="mod-d">${m.d}</span>${m.p !== undefined ? `<span class="mod-p"><i style="width:${m.p}%"></i></span>` : ""}<span class="mod-s">${m.s}</span></a>`).join("")}</div>
+ </div>
+</section>
+<section class="band" aria-labelledby="hGenel">
+ <div class="wrap">
+  <h2 id="hGenel">Genel ilerleme</h2>
+  <div class="stats s3 mt-s">
    <div class="stat big"><div class="ring" style="--p:${pct}"><b>%${pct}</b></div><span>90 günlük ilerleme</span></div>
-   <div class="stat"><b>${dc}<small>/90</small></b><span>Tamamlanan ders</span></div>
-   <div class="stat"><b>${sk}<small> gün</small></b><span>Çalışma serisi</span></div>
    <div class="stat"><b>${st.learned}<small>/${st.total}</small></b><span>Öğrenilen kelime ve kalıp</span></div>
    <div class="stat"><b>${ts.n}</b><span>Tamamlanan test</span></div>
    <div class="stat"><b>${ts.n ? "%" + ts.avg : "–"}</b><span>Ortalama test başarısı</span></div>
-   <div class="stat ${st.due ? "warn" : ""}"><b>${st.due}</b><span>Tekrar bekleyen</span></div>
-   <div class="stat"><b>${fmtMin(todaySec)}</b><span>Bugünkü çalışma süresi</span></div>
    <div class="stat"><b>${sp.n}${sp.scored ? `<small> · %${Math.round(sp.sum / sp.scored)}</small>` : ""}</b><span>Konuşma kontrolü (deneme · ortalama)</span></div>
   </div>
-  <div class="grid2 mt">
-   <div class="panel">
-    <h3>Son 7 günün çalışma süresi</h3>
-    <div class="bars">${week.map(w => `<div class="bar"><span style="height:${Math.round(w.s / maxS * 100)}%" title="${fmtMin(w.s)}"></span><small>${fmtDate(w.d).split(" ")[0]}</small></div>`).join("")}</div>
-    <p class="note">Sayfa açıkken geçen süre sayılır. Hedef: günde 20 dakika.</p>
-   </div>
-   <div class="panel">
-    <h3>Konulara göre test başarın</h3>
-    ${us.length ? `<ul class="hbars">${us.map(u => `<li><span>${u.i + 1}. ${esc(u.name)}</span><div><i style="width:${u.avg}%" class="${u.avg >= 80 ? "ok" : u.avg < 60 ? "low" : ""}"></i></div><b>%${u.avg}</b></li>`).join("")}</ul>
-    <p class="note">${strong.length ? `Güçlü olduğun konular: <b>${strong.map(u => esc(u.name)).join(", ")}</b>. ` : ""}${weak.length ? `Geliştirmen gerekenler: <b>${weak.map(u => esc(u.name)).join(", ")}</b>.` : ""}</p>` : `<p class="note">Ders sonu testlerini çözdükçe burada hangi konularda güçlü olduğunu ve hangilerini geliştirmen gerektiğini göreceksin.</p>`}
-   </div>
+  <div class="panel mt">
+   <h3>Konulara göre test başarın</h3>
+   ${us.length ? `<ul class="hbars">${us.map(u => `<li><span>${u.i + 1}. ${esc(u.name)}</span><div><i style="width:${u.avg}%" class="${u.avg >= 80 ? "ok" : u.avg < 60 ? "low" : ""}"></i></div><b>%${u.avg}</b></li>`).join("")}</ul>
+   <p class="note">${strong.length ? `Güçlü olduğun konular: <b>${strong.map(u => esc(u.name)).join(", ")}</b>. ` : ""}${weak.length ? `Geliştirmen gerekenler: <b>${weak.map(u => esc(u.name)).join(", ")}</b>.` : ""}</p>` : `<p class="note">Ders sonu testlerini çözdükçe burada hangi konularda güçlü olduğunu ve hangilerini geliştirmen gerektiğini göreceksin.</p>`}
   </div>
   <h3 class="mt">90 günlük takvim</h3>
   <div class="cal">${LESSONS.map(l => `<a href="#ders-${l.d}" class="c p${phaseOf(l.d) + 1}${S().done[l.d] ? " done" : ""}${l.d === day ? " now" : ""}" title="Gün ${l.d}: ${esc(l.t)}${S().tests[l.d] ? " · test %" + S().tests[l.d].best : ""}">${l.d}</a>`).join("")}</div>
