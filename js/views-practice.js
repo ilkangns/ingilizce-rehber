@@ -102,10 +102,10 @@ export function scenario(id) {
       const mine = s.l[step][0] === mode, pc = root.querySelector("#pCheck"), ps = root.querySelector("#pSay");
       pc.querySelector(".scout")?.remove();
       ps.hidden = !mine; ps.dataset.expected = mine ? s.l[step][1] : "";
-      root.querySelector("#pHint").textContent = mine ? (scOk() ? "Sıra sende: Türkçesine bakıp İngilizcesini söyle. %80 ve üstü doğru sayılır, replik açılır." : "Sıra sende: İngilizcesini sesli söyle, sonra \"Cevabı göster\". Bu tarayıcıda konuşma tanıma yok; yazarak kontrol edebilirsin.") : "Karşı taraf konuşuyor; dinle ve \"Sonraki\"ye bas.";
+      root.querySelector("#pHint").textContent = mine ? (scOk() ? "Sıra sende: Türkçesine bakıp İngilizcesini söyle. Bütün kelimeler tanınırsa replik açılır; açılmazsa farklı duyulan kelimelere bak ya da \"Cevabı göster\"e bas." : "Sıra sende: İngilizcesini sesli söyle, sonra \"Cevabı göster\". Bu tarayıcıda konuşma tanıma yok; yazarak kontrol edebilirsin.") : "Karşı taraf konuşuyor; dinle ve \"Sonraki\"ye bas.";
     };
     root.querySelector("#pCheck").addEventListener("sc-result", e => {
-      if (e.detail.score !== null && e.detail.score >= 80) { const el = root.querySelector(`.sl[data-i="${step}"] .masked`); if (el) el.classList.remove("masked"); toast(`%${e.detail.score} doğru! Sonraki repliğe geçebilirsin.`); }
+      if (e.detail.exact) { const el = root.querySelector(`.sl[data-i="${step}"] .masked`); if (el) el.classList.remove("masked"); toast("Repliğinin bütün kelimeleri tanındı. Sonraki repliğe geçebilirsin."); }
     });
     root.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { mode = b.dataset.mode; root.querySelectorAll("[data-mode]").forEach(x => x.classList.toggle("on", x === b)); stopSpeak(); step = -1; draw(); if (mode !== "read") advance(); });
     root.querySelector("#pNext").onclick = advance;

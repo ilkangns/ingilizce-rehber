@@ -24,40 +24,41 @@ function similar(a, b) {
 }
 // Kelime hizalaması (düzenleme mesafesi): ok / sub / miss / extra
 export function compare(expected, said) {
-  // Cümle ortasındaki özel isimler (Hasan, Osmaniye…) tanımada farklı yazılabilir; esnek değerlendirilir
+  // Cümle ortasındaki özel isimler (Hasan, Osmaniye…) tanımada farklı yazılabilir; yalnızca duyulan kelime benziyorsa esnek sayılır
   const names = new Set(String(expected).split(/\s+/).slice(1).map(w => w.replace(/[^\p{L}']/gu, "")).filter(w => /^\p{Lu}\p{Ll}+$/u.test(w) && w !== "I").map(w => w.toLowerCase()));
   const E = words(expected), S = words(said);
   const m = E.length, n = S.length, D = [];
   for (let i = 0; i <= m; i++) { D[i] = []; for (let j = 0; j <= n; j++) D[i][j] = i === 0 ? j : j === 0 ? i : 0; }
   for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) {
-    const same = E[i - 1] === S[j - 1] || names.has(E[i - 1]);
+    const same = E[i - 1] === S[j - 1] || (names.has(E[i - 1]) && similar(E[i - 1], S[j - 1]) >= 0.34);
     D[i][j] = Math.min(D[i - 1][j - 1] + (same ? 0 : 1), D[i - 1][j] + 1, D[i][j - 1] + 1);
   }
   const ops = []; let i = m, j = n;
   while (i > 0 || j > 0) {
     if (i > 0 && j > 0) {
-      const same = E[i - 1] === S[j - 1] || names.has(E[i - 1]);
+      const same = E[i - 1] === S[j - 1] || (names.has(E[i - 1]) && similar(E[i - 1], S[j - 1]) >= 0.34);
       if (D[i][j] === D[i - 1][j - 1] + (same ? 0 : 1)) { ops.unshift(same ? { t: "ok", e: E[i - 1], s: S[j - 1], name: E[i - 1] !== S[j - 1] } : { t: "sub", e: E[i - 1], s: S[j - 1] }); i--; j--; continue; }
     }
     if (i > 0 && D[i][j] === D[i - 1][j] + 1) { ops.unshift({ t: "miss", e: E[i - 1] }); i--; }
     else { ops.unshift({ t: "extra", s: S[j - 1] }); j--; }
   }
-  const ok = ops.filter(o => o.t === "ok").length, extra = ops.filter(o => o.t === "extra").length;
-  const score = m ? Math.max(0, Math.round((ok - extra * 0.5) / m * 100)) : 0;
-  return { ops, score };
+  // Puan yok: yalnızca kaç kelimenin farklı duyulduğu (en iyi tanıma alternatifini seçmek için)
+  const errors = ops.filter(o => o.t !== "ok").length;
+  return { ops, errors, exact: m > 0 && errors === 0 };
 }
 
-// Yanlış duyulan kelime için telaffuz ipucu
-function hint(o) {
+// Farklı duyulan kelime için olası neden ve somut ipucu.
+// Kesin hüküm değildir: yalnızca tanımanın yazdığı kelimeyle beklenen kelimenin farkına bakar, sesi ölçmez.
+export function hint(o) {
   const e = o.e, s = o.s || "";
-  if (/th/.test(e) && !/th/.test(s)) return "th sesine dikkat: dil ucunu dişlerin arasına koy.";
-  if (/^w/.test(e) && /^v/.test(s)) return "w sesi: dudaklarını yuvarla, dişler dudağa değmesin.";
-  if (/^v/.test(e) && /^w/.test(s)) return "v sesi: üst dişler alt dudağa değsin.";
-  if (/ed$/.test(e) && s && !/ed$|d$|t$/.test(s)) return "-ed (geçmiş zaman) eki duyulmadı; kelimenin sonunu net söyle.";
-  if (/s$/.test(e) && s && !/s$/.test(s) && e.slice(0, -1) === s) return "-s eki duyulmadı (he/she/it, çoğul).";
-  if (/r/.test(e) && similar(e.replace(/r/g, ""), s.replace(/r/g, "")) > .8) return "r sesi: dil damağa değmeden, yumuşak.";
-  if (similar(e, s) >= .6) return "Kelime benzer duyuldu; dinleyip vurguyu ve sesli harfi taklit et.";
-  return "Bu kelime farklı duyuldu; önce dinle, sonra yavaşça tekrar et.";
+  if (/th/.test(e) && !/th/.test(s)) return `"${e}" kelimesindeki th sesi farklı duyulmuş olabilir. Dilinin ucunu üst ve alt dişlerinin arasına hafifçe koy, havayı dişlerin arasından üfle ve tekrar dene.`;
+  if (/^w/.test(e) && /^v/.test(s)) return `"${e}" kelimesinin başındaki w sesi v gibi duyulmuş olabilir. Dudaklarını öne doğru yuvarla; üst dişlerin dudağına değmesin.`;
+  if (/^v/.test(e) && /^w/.test(s)) return `"${e}" kelimesinin başındaki v sesi w gibi duyulmuş olabilir. Üst dişlerini alt dudağına hafifçe değdir.`;
+  if (/ed$/.test(e) && s && !/ed$|d$|t$/.test(s)) return `"${e}" kelimesinin sonundaki -ed eki duyulmamış olabilir. Kelimenin sonunu yutmadan, net bitir.`;
+  if (/s$/.test(e) && s && !/s$/.test(s) && e.slice(0, -1) === s) return `"${e}" kelimesinin sonundaki -s duyulmamış olabilir. Sondaki s sesini belirgin söyle.`;
+  if (/r/.test(e) && similar(e.replace(/r/g, ""), s.replace(/r/g, "")) > .8) return `"${e}" kelimesindeki r sesi farklı duyulmuş olabilir. Dil ucunu damağa değdirmeden geriye doğru kıvır.`;
+  if (similar(e, s) >= .6) return `"${e}" benzer bir kelime gibi duyuldu. Doğrusunu yavaş dinle; vurguya ve sesli harfe dikkat ederek tekrar et.`;
+  return `"${e}" farklı bir kelime gibi duyuldu. Önce yavaş dinle, sonra kelimeyi tek başına, ardından cümle içinde söyle.`;
 }
 
 /* ---------- Türkçe konuşanların sık hataları ---------- */
@@ -147,7 +148,7 @@ export function startCheck(btn) {
     if (!said) { out.innerHTML = `<p class="warnbox">${esc(errMsg || "Bir şey duyamadım. Tekrar dene.")}</p>` + typedFallback(expected, free, "Ya da söylediğini yaz:"); bindTyped(out, expected, free); return; }
     // Beklenen cümle varsa tanıma alternatiflerinden en iyi eşleşeni seç
     let best = said;
-    if (!free && expected && alts.length > 1) best = alts.reduce((a, b) => compare(expected, b).score > compare(expected, a).score ? b : a, said);
+    if (!free && expected && alts.length > 1) best = alts.reduce((a, b) => compare(expected, b).errors < compare(expected, a).errors ? b : a, said);
     render(out, expected, best.trim(), free, btn);
   };
   try { rec.start(); } catch (e) { active = null; btn.classList.remove("recording"); btn.innerHTML = label; toast("Konuşma tanıma başlatılamadı."); }
@@ -164,12 +165,13 @@ function bindTyped(out, expected, free) {
 function render(out, expected, said, free, btn) {
   const issues = grammarCheck(said);
   let html = `<div class="sc-res"><p class="sc-heard"><span>Duyduğum:</span> “${esc(said)}”</p>`;
-  let score = null;
+  let exact = null;
   if (expected && !free) {
-    const r = compare(expected, said); score = r.score;
+    const r = compare(expected, said); exact = r.exact;
     const subs = r.ops.filter(o => o.t === "sub"), miss = r.ops.filter(o => o.t === "miss"), extra = r.ops.filter(o => o.t === "extra");
-    const verdict = score >= 90 ? ["good", "Harika! Cümleyi doğru söyledin."] : score >= 70 ? ["mid", "İyi! Birkaç kelimeye dikkat et."] : ["low", "Tekrar dene: önce dinle, sonra yavaşça söyle."];
-    html += `<div class="sc-score ${verdict[0]}"><b>%${score}</b><span>${verdict[1]}</span></div>
+    html += `<div class="sc-verdict ${exact ? "good" : ""}">${exact
+      ? "Konuşma tanıma cümlenin bütün kelimelerini beklendiği gibi yazdı. Kelimelerin anlaşılır duyuldu."
+      : `Cümlenin ${r.ops.filter(o => o.t === "ok").length} kelimesi beklendiği gibi duyuldu; aşağıdaki kelimeler farklıydı. Doğrusunu dinleyip o kelimeleri tekrar dene.`}</div>
     <p class="sc-diff">${r.ops.map(o => o.t === "ok" ? `<span class="w-ok" title="${o.name ? "isim: esnek değerlendirildi" : "doğru"}">${esc(o.e)}</span>` : o.t === "sub" ? `<span class="w-sub" title="Sen: ${esc(o.s)}">${esc(o.e)}<small>${esc(o.s)}</small></span>` : o.t === "miss" ? `<span class="w-miss" title="Eksik">${esc(o.e)}</span>` : `<span class="w-extra" title="Fazla">+${esc(o.s)}</span>`).join(" ")}</p>
     <p class="note sc-legend"><span class="w-ok">doğru</span> <span class="w-sub">yanlış duyuldu</span> <span class="w-miss">eksik</span> <span class="w-extra">+fazla</span></p>`;
     if (subs.length || miss.length || extra.length) {
@@ -190,13 +192,13 @@ function render(out, expected, said, free, btn) {
   html += `<div class="btns">${expected && !free ? `<button class="mini-btn" data-say="${esc(expected)}">${ICON.play}<span>Doğrusunu dinle</span></button><button class="mini-btn" data-say="${esc(expected)}" data-slow="1">${ICON.slow}<span>Yavaş</span></button>` : ""}
   <a class="mini-btn claude" href="https://claude.ai/new?q=${encodeURIComponent(prompt)}" target="_blank" rel="noopener">Claude'a ayrıntılı analiz ettir</a>
   <button class="mini-btn" data-copyprompt="${esc(prompt)}">Analiz metnini kopyala</button></div>
-  <p class="note">Otomatik kontrol konuşma tanımaya dayanır: kelimeyi farklı duyduysa telaffuzunu, gramer listesi ise sık hataları yakalar. Daha derin geri bildirim için \"Claude'a analiz ettir\"e bas.</p></div>`;
+  <p class="note">Bu bir telaffuz puanı ya da ses ölçümü değildir: tarayıcının konuşma tanıması ne duyduğunu yazar, uygulama bunu beklenen cümleyle karşılaştırır. Tanıma bazen doğru söyleneni de yanlış yazabilir. Gramer listesi Türkçe konuşanların sık yaptığı hataları arar.</p></div>`;
   out.innerHTML = html;
   out.querySelector("[data-copyprompt]").onclick = async e => { try { await navigator.clipboard.writeText(e.currentTarget.dataset.copyprompt); toast("Kopyalandı; Claude'a yapıştırabilirsin."); } catch (er) { toast("Kopyalanamadı."); } };
   // İstatistik
   const st = state(); st.speak = st.speak || { n: 0, sum: 0, scored: 0, issues: 0 };
-  st.speak.n++; if (score !== null) { st.speak.sum += score; st.speak.scored++; } st.speak.issues += issues.length;
+  st.speak.n++; st.speak.issues += issues.length;
   save(); markActive();
-  out.dispatchEvent(new CustomEvent("sc-result", { bubbles: true, detail: { score, said, issues } }));
+  out.dispatchEvent(new CustomEvent("sc-result", { bubbles: true, detail: { exact, said, issues } }));
 }
 

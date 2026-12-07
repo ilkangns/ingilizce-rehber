@@ -9,29 +9,34 @@ import { home, program, lessonView, grammar } from "./views-learn.js";
 import { vocab, speakList, scenario, pron, review } from "./views-practice.js";
 import { unitView, tools } from "./views-tools.js";
 import { patterns } from "./views-patterns.js";
+import { teacherHome, teacherSession } from "./views-teacher.js";
 
 
 const NAV = [
-  ["bugun", "Bugün"], ["dersler", "Dersler"], ["bolumler", "Bölümler"], ["gramer", "Gramer"], ["kelimeler", "Kelimeler"], ["kaliplar", "Kalıplar"],
+  ["bugun", "Bugün"], ["ogretmen", "Öğretmen"], ["dersler", "Dersler"], ["bolumler", "Bölümler"], ["gramer", "Gramer"], ["kelimeler", "Kelimeler"], ["kaliplar", "Kalıplar"],
   ["konusma", "Konuşma"], ["telaffuz", "Telaffuz"], ["tekrar", "Tekrar"], ["araclar", "Araçlar"]
 ];
 
+let cleanup = null; // sayfadan çıkarken çalışacak temizlik (ör. mikrofonu kapatmak)
 function route() {
   const h = (location.hash || "#bugun").slice(1);
   let m, v, tab = h.split("-")[0];
   closeMore();
+  if (cleanup) { try { cleanup(); } catch (e) {} cleanup = null; }
   const main = document.getElementById("app");
   try {
   if ((m = h.match(/^ders-(\d{1,2})$/))) { v = lessonView(Math.min(90, Math.max(1, +m[1]))); tab = "dersler"; }
   else if ((m = h.match(/^bolum-(\d{1,2})$/))) { v = unitView(+m[1]); tab = "bolumler"; }
   else if ((m = h.match(/^konusma-([a-z]+)$/))) { v = scenario(m[1]); tab = "konusma"; }
   else if ((m = h.match(/^kaliplar-([a-z]+)$/))) { v = patterns(m[1]); tab = "kaliplar"; }
+  else if ((m = h.match(/^ogretmen-([a-z]+)$/))) { v = teacherSession(m[1]); tab = "ogretmen"; }
   else switch (h) {
     case "dersler": v = program(); break;
     case "bolumler": v = unitView(Math.max(1, [1, 8, 15, 22, 31, 39, 46, 53, 61, 69, 76, 83].filter(x => x <= programDay()).length)); break;
     case "gramer": v = grammar(); break;
     case "kelimeler": v = vocab(); break;
     case "kaliplar": v = patterns(); break;
+    case "ogretmen": v = teacherHome(); break;
     case "konusma": v = speakList(); break;
     case "telaffuz": v = pron(); break;
     case "tekrar": v = review(); break;
@@ -40,7 +45,7 @@ function route() {
   }
   main.innerHTML = v.html;
   document.title = `${v.title} · İngilizce 90 Gün`;
-  if (v.mount) v.mount(main);
+  if (v.mount) { const c = v.mount(main); if (typeof c === "function") cleanup = c; }
   } catch (e) {
     // Sayfa çizilemedi: anlaşılır hata ve tekrar deneme (veriye dokunulmaz)
     console.warn("Sayfa çizilemedi:", e);
@@ -57,10 +62,11 @@ function route() {
 }
 
 // Mobil alt menü: 4 sık kullanılan bölüm + "Diğer" (kalanlar)
-const BOTTOM = ["bugun", "dersler", "konusma", "tekrar"];
+const BOTTOM = ["bugun", "dersler", "ogretmen", "tekrar"];
 const BICON = {
   bugun: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
   dersler: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 9h18M8 2v4M16 2v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  ogretmen: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 11a7 7 0 0014 0M12 18v3" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
   konusma: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1.1-4.4A8 8 0 1121 12z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
   tekrar: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 11-2.3-5.7M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   more: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>'

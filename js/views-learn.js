@@ -26,6 +26,7 @@ export const nextLesson = () => { for (let d = 1; d <= 90; d++) if (!S().done[d]
 /* ---------------- BUGÜN / PANEL ---------------- */
 const ic = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const MOD_IC = {
+  ogretmen: ic('<rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>'),
   dersler: ic('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>'),
   bolumler: ic('<path d="M4 5h6a2 2 0 012 2v13a2 2 0 00-2-2H4zM20 5h-6a2 2 0 00-2 2v13a2 2 0 012-2h6z"/>'),
   gramer: ic('<path d="M4 20l5-14h2l5 14M6.5 14h7M17 8h4M19 6v4"/>'),
@@ -57,6 +58,7 @@ export function home() {
   const pst = patternStats();
   const unitsDone = Object.values(S().units).filter(Boolean).length, favN = S().fav.length;
   const mods = [
+    { k: "ogretmen", t: "Sesli öğretmen", d: "Senaryo seç, öğretmenle İngilizce konuş: tanışma, restoran, alışveriş, seyahat, iş hayatı ve bugünün dersi. Hatalarını konuşmayı kesmeden düzeltir.", feat: true, s: (() => { const h = (S().history || []).filter(x => x.type === "teacher"); return h.length ? `${h.length} pratik yaptın` : "Henüz pratik yapmadın"; })() },
     { k: "dersler", t: "Dersler", d: "90 günlük program: her gün konu, örnekler, diyalog ve test.", p: pct, s: `${dc}/90 ders tamamlandı` },
     { k: "bolumler", t: "Bölümler", d: "12 bölümün konu özetleri, kalıpları ve alıştırmaları.", p: Math.round(unitsDone / U.length * 100), s: `${unitsDone}/${U.length} bölüm işaretlendi` },
     { k: "gramer", t: "Gramer", d: `${GRAMMAR.length} konu: formüller, örnekler ve sık yapılan hatalar.`, s: "Konu dizini" },
@@ -80,6 +82,7 @@ export function home() {
    <p class="lead">${esc(L.th)} · Bölüm ${unitOf(day) + 1}: ${esc(U[unitOf(day)].t)}</p>
    <div class="btns">
     <a class="btn fill" href="#ders-${day}">Bugünün dersine başla</a>
+    <a class="btn" href="#ogretmen">${ICON.mic} Öğretmenle konuş</a>
     ${nx < day ? `<a class="btn" href="#ders-${nx}">Tamamlanmamış: Gün ${nx}</a>` : ""}
     ${resume ? `<a class="btn" href="#${esc(last)}">Kaldığın yerden devam et</a>` : ""}
     ${st.due ? `<a class="btn" href="#tekrar">${st.due} tekrar bekliyor</a>` : ""}
@@ -119,7 +122,7 @@ export function home() {
 <section class="band alt" aria-labelledby="hMod">
  <div class="wrap">
   <h2 id="hMod">Öğrenme modülleri</h2>
-  <div class="mods">${mods.map(m => `<a class="mod" href="#${m.k}"><span class="mod-ic" aria-hidden="true">${MOD_IC[m.k] || ""}</span><span class="mod-t">${m.t}${m.badge ? ` <span class="badge">${m.badge}</span>` : ""}</span><span class="mod-d">${m.d}</span>${m.p !== undefined ? `<span class="mod-p"><i style="width:${m.p}%"></i></span>` : ""}<span class="mod-s">${m.s}</span></a>`).join("")}</div>
+  <div class="mods">${mods.map(m => `<a class="mod${m.feat ? " feat" : ""}" href="#${m.k}"><span class="mod-ic" aria-hidden="true">${MOD_IC[m.k] || ""}</span><span class="mod-t">${m.t}${m.badge ? ` <span class="badge">${m.badge}</span>` : ""}</span><span class="mod-d">${m.d}</span>${m.p !== undefined ? `<span class="mod-p"><i style="width:${m.p}%"></i></span>` : ""}<span class="mod-s">${m.s}</span></a>`).join("")}</div>
  </div>
 </section>
 <section class="band" aria-labelledby="hGenel">
@@ -130,7 +133,7 @@ export function home() {
    <div class="stat"><b>${st.learned}<small>/${st.total}</small></b><span>Öğrenilen kelime ve kalıp</span></div>
    <div class="stat"><b>${ts.n}</b><span>Tamamlanan test</span></div>
    <div class="stat"><b>${ts.n ? "%" + ts.avg : "–"}</b><span>Ortalama test başarısı</span></div>
-   <div class="stat"><b>${sp.n}${sp.scored ? `<small> · %${Math.round(sp.sum / sp.scored)}</small>` : ""}</b><span>Konuşma kontrolü (deneme · ortalama)</span></div>
+   <div class="stat"><b>${sp.n}</b><span>Konuşma kontrolü denemesi</span></div>
   </div>
   <div class="panel mt">
    <h3>Konulara göre test başarın</h3>

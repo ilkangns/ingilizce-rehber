@@ -2,7 +2,7 @@
 import { state, save } from "./store.js";
 
 let voices = [];
-export const ttsOk = () => "speechSynthesis" in window;
+export const ttsOk = () => { try { return !!(window.speechSynthesis && window.SpeechSynthesisUtterance); } catch (e) { return false; } };
 
 function loadVoices() {
   try { voices = speechSynthesis.getVoices().filter(v => /^en(-|_)/i.test(v.lang)); } catch (e) { voices = []; }
