@@ -3,7 +3,7 @@ import { U, CS, IV, Q } from "./data/units.js";
 import { LESSONS, lesson, VOCAB } from "./data/lessons.js";
 import SCEN from "./data/scenarios.js";
 import { esc, sayBtns, pp, ICON, toast, $ } from "./ui.js";
-import { state, save, replaceAll, resetAll, today, programDay, canSave } from "./store.js";
+import { state, save, resetAll, today, programDay, canSave, exportBackup, parseBackup, applyBackup, undoAvailable, undoImport, storageStatus, flushNow } from "./store.js";
 import * as srs from "./srs.js";
 import { voiceList, setVoice, speak, ttsOk } from "./speech.js";
 import { applyTheme } from "./theme.js";
@@ -80,13 +80,14 @@ export function tools() {
   <p>Skor: <span class="score" id="score">0 / ${Q.length}</span> <button class="btn small" id="qreset">Baştan</button></p>
  </details>
 
- <details class="sec" id="t-yedek" open><summary><h2>Yedekleme ve geri yükleme</h2></summary>
-  <p>İlerlemen bu tarayıcıda (localStorage) saklanır: tamamlanan dersler, test sonuçları, tekrar kartları, kalıp defteri, çalışma serisi, süre ve ayarlar. Başka bir cihaza geçerken ya da tarayıcı verilerini silmeden önce yedek al.</p>
-  ${canSave() ? "" : `<p class="warnbox">Bu tarayıcı şu an veri kaydetmeye izin vermiyor (gizli sekme olabilir). İlerlemen sayfa kapanınca kaybolabilir.</p>`}
-  <div class="btns"><button class="btn fill" id="bDown">JSON yedeği indir</button><button class="btn" id="bCopy">Yedeği panoya kopyala</button><label class="btn file">Yedek dosyası yükle<input type="file" id="bFile" accept="application/json,.json" hidden></label></div>
-  <details class="plain"><summary>Yedeği metin olarak yapıştır</summary><textarea id="bText" rows="4" placeholder="Kopyaladığın yedek metnini buraya yapıştır"></textarea><button class="btn small" id="bPaste">Bu metinden geri yükle</button></details>
-  <p class="note" id="bInfo"></p>
-  <div class="danger"><button class="btn bad small" id="bReset">Bütün ilerlemeyi sıfırla</button></div>
+ <details class="sec" id="t-yedek" open><summary><h2>Veri, yedekleme ve geri yükleme</h2></summary>
+  <p>İlerlemen <b>yalnızca bu tarayıcıda ve bu cihazda</b> saklanır: tamamlanan dersler, test sonuçları, tekrar kartları, kalıp defteri, çalışma serisi, süre ve ayarlar. Başka bir cihaza ya da tarayıcıya geçerken veya tarayıcı verilerini silmeden önce JSON yedeği al.</p>
+  <div class="store-status" id="bStatus"><p class="loading">Depo durumu okunuyor…</p></div>
+  <div class="btns"><button class="btn fill" id="bDown">JSON yedeği indir</button><button class="btn" id="bCopy">Yedeği panoya kopyala</button><label class="btn file">Yedek dosyası seç<input type="file" id="bFile" accept="application/json,.json" hidden></label></div>
+  <details class="plain"><summary>Yedeği metin olarak yapıştır</summary><textarea id="bText" rows="4" placeholder="Kopyaladığın yedek metnini buraya yapıştır"></textarea><button class="btn small" id="bPaste">Bu metni kontrol et</button></details>
+  <div id="bCheck" aria-live="polite"></div>
+  <div class="btns" id="bUndoRow" hidden><button class="btn small" id="bUndo">Son geri yüklemeyi geri al</button><span class="note">Geri yüklemeden önceki verin saklandı.</span></div>
+  <div class="danger"><button class="btn bad small" id="bReset">Bütün ilerlemeyi sıfırla</button><p class="note">Sıfırlama bu tarayıcıdaki bütün ilerlemeyi ve ayarları siler; önce yedek alman önerilir.</p></div>
  </details>
 
  <details class="sec" id="t-ayar" open><summary><h2>Ayarlar</h2></summary>
@@ -154,20 +155,58 @@ function mountQuiz(root) {
 }
 
 function mountBackup(root) {
-  const info = root.querySelector("#bInfo");
-  const st = state(); info.textContent = `Şu an kayıtlı: ${Object.keys(st.done).length} tamamlanan ders, ${Object.keys(st.tests).length} test, ${Object.keys(st.srs).length} tekrar kartı, ${st.fav.length} defter kalıbı.`;
-  const json = () => JSON.stringify(state(), null, 1);
-  root.querySelector("#bDown").onclick = () => {
-    try { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([json()], { type: "application/json" })); a.download = `ingilizce-90-gun-yedek-${today()}.json`; document.body.appendChild(a); a.click(); a.remove(); toast("Yedek indirildi."); }
+  const MODE = { idb: "IndexedDB (kalıcı depo)", local: "localStorage (yedek mod: IndexedDB açılamadı)", memory: "Yalnızca bellek: kalıcı kayıt yok" };
+  const NAMES = { lessons: "tamamlanan ders", testResults: "test sonucu", vocab: "tekrar kartı", daily: "çalışma günü", notes: "defter kalıbı", profile: "profil kaydı", history: "geçmiş kaydı", mistakes: "hata kaydı" };
+  const drawStatus = async () => {
+    const box = root.querySelector("#bStatus"); if (!box) return;
+    const st = await storageStatus();
+    if (!box.isConnected) return; // kullanıcı bu arada başka sayfaya geçti
+    const counts = st.counts || Object.fromEntries(Object.entries(exportBackup().counts));
+    const mb = n => (n / 1048576).toFixed(n < 1048576 ? 2 : 1) + " MB";
+    box.innerHTML = `<dl class="kv">
+      <dt>Depo</dt><dd class="${st.mode === "idb" ? "good" : "bad"}">${esc(MODE[st.mode] || st.mode)}</dd>
+      <dt>Şema sürümü</dt><dd>${st.schemaVersion}</dd>
+      ${st.migratedAt ? `<dt>Taşıma</dt><dd>${esc(new Date(st.migratedAt).toLocaleString("tr-TR"))} · kaynak: ${esc(st.migratedFrom || "")} · doğrulandı</dd>` : ""}
+      ${st.legacyPresent ? `<dt>Eski kopya</dt><dd>localStorage'daki eski kayıt (ing90v2) yedek olarak duruyor; taşımadan 30 gün sonra otomatik silinir.</dd>` : ""}
+      <dt>Kalıcı izin</dt><dd>${st.persisted === true ? "Var: tarayıcı bu veriyi yer açmak için silmez." : st.persisted === false ? "Yok: tarayıcı yer darlığında veriyi silebilir; düzenli yedek al." : "Bilinmiyor"}</dd>
+      ${st.quota ? `<dt>Kullanılan alan</dt><dd>${mb(st.quota.usage || 0)} / ${mb(st.quota.quota || 0)}</dd>` : ""}
+      <dt>Kayıtlar</dt><dd>${Object.entries(counts).filter(([, n]) => n).map(([k, n]) => `${n} ${NAMES[k] || k}`).join(" · ") || "Henüz kayıt yok"}</dd></dl>
+      ${st.mode !== "idb" ? `<p class="warnbox">${st.mode === "memory" ? "Bu tarayıcı veri saklamaya izin vermiyor (gizli sekme olabilir). Sekmeyi kapatmadan önce JSON yedeği al." : "IndexedDB açılamadı; ilerlemen localStorage'a kaydediliyor. Bu güvenli bir yedek moddur; IndexedDB tekrar açılınca veriler otomatik aktarılır."}</p>` : ""}`;
+    const undoRow = root.querySelector("#bUndoRow"); if (undoRow) undoRow.hidden = !undoAvailable();
+  };
+  drawStatus();
+  const json = () => JSON.stringify(exportBackup(), null, 1);
+  root.querySelector("#bDown").onclick = async () => {
+    await flushNow();
+    try { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([json()], { type: "application/json" })); a.download = `ingilizce-90-gun-yedek-${today()}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast("Yedek indirildi."); }
     catch (e) { toast("İndirme başlatılamadı; \"panoya kopyala\"yı kullan."); }
   };
   root.querySelector("#bCopy").onclick = async () => { try { await navigator.clipboard.writeText(json()); toast("Yedek panoya kopyalandı. Bir not uygulamasına yapıştırıp sakla."); } catch (e) { toast("Kopyalanamadı."); } };
-  const restore = txt => { try { replaceAll(JSON.parse(txt)); applyTheme(); toast("Yedek geri yüklendi."); location.hash = "#bugun"; } catch (e) { toast("Geri yüklenemedi: " + (e.message || "dosya bozuk.")); } };
-  root.querySelector("#bFile").onchange = e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => restore(r.result); r.readAsText(f); };
-  root.querySelector("#bPaste").onclick = () => { const t = root.querySelector("#bText").value.trim(); if (t) restore(t); };
-  root.querySelector("#bReset").onclick = e => {
+  // Önce doğrula ve özet göster; kullanıcı onaylamadan hiçbir şey değişmez
+  const check = txt => {
+    const box = root.querySelector("#bCheck");
+    let p;
+    try { p = parseBackup(txt); }
+    catch (e) { box.innerHTML = `<p class="warnbox">Yedek reddedildi: ${esc(e.message)} Mevcut verine dokunulmadı.</p>`; return; }
+    const n = p.records;
+    const skipped = Object.values(p.skipped).reduce((a, b) => a + b, 0);
+    box.innerHTML = `<div class="panel import-check"><h3>Yedek doğrulandı</h3><p>${esc(p.fmt)}${p.exportedAt ? ` · ${esc(new Date(p.exportedAt).toLocaleString("tr-TR"))}` : ""}</p>
+      <p>${n.lessons.length} tamamlanan ders · ${n.testResults.length} test · ${n.vocab.length} tekrar kartı · ${n.notes.length} defter kalıbı · ${n.daily.length} çalışma günü</p>
+      ${skipped ? `<p class="note">${skipped} geçersiz kayıt atlanacak.</p>` : ""}
+      <p><b>Geri yüklersen şu anki verin bu yedekle değiştirilir.</b> Önceki veri saklanır; istersen geri alabilirsin.</p>
+      <div class="btns"><button class="btn fill" id="bApply">Geri yükle</button><button class="btn ghost" id="bCancel">Vazgeç</button></div></div>`;
+    box.querySelector("#bCancel").onclick = () => { box.innerHTML = ""; };
+    box.querySelector("#bApply").onclick = async () => {
+      try { const r = await applyBackup(p); applyTheme(); toast(r.savedUndo ? "Yedek geri yüklendi. İstersen geri alabilirsin." : "Yedek geri yüklendi."); box.innerHTML = `<p class="okbox">Yedek geri yüklendi ve doğrulandı.</p>`; drawStatus(); }
+      catch (e) { box.innerHTML = `<p class="warnbox">Geri yüklenemedi: ${esc(e.message || e)}</p>`; }
+    };
+  };
+  root.querySelector("#bFile").onchange = e => { const f = e.target.files[0]; if (!f) return; if (f.size > 20_000_000) { root.querySelector("#bCheck").innerHTML = `<p class="warnbox">Dosya çok büyük; bu bir yedek dosyası olamaz.</p>`; return; } const r = new FileReader(); r.onload = () => check(String(r.result)); r.onerror = () => toast("Dosya okunamadı."); r.readAsText(f); e.target.value = ""; };
+  root.querySelector("#bPaste").onclick = () => { const t = root.querySelector("#bText").value.trim(); if (t) check(t); else root.querySelector("#bCheck").innerHTML = `<p class="warnbox">Yedek reddedildi: metin alanı boş. Önce yedek metnini yapıştır. Mevcut verine dokunulmadı.</p>`; };
+  root.querySelector("#bUndo").onclick = async () => { try { await undoImport(); applyTheme(); toast("Geri yükleme geri alındı."); drawStatus(); } catch (e) { toast(e.message || "Geri alınamadı."); } };
+  root.querySelector("#bReset").onclick = async e => {
     const b = e.currentTarget;
-    if (b.dataset.sure) { resetAll(); applyTheme(); toast("Bütün ilerleme sıfırlandı."); location.hash = "#bugun"; return; }
+    if (b.dataset.sure) { try { await resetAll(); applyTheme(); toast("Bütün ilerleme sıfırlandı."); location.hash = "#bugun"; } catch (er) { toast("Sıfırlanamadı: " + (er.message || er)); } return; }
     b.dataset.sure = "1"; b.textContent = "Emin misin? Geri alınamaz. Sıfırlamak için tekrar bas.";
     setTimeout(() => { delete b.dataset.sure; b.textContent = "Bütün ilerlemeyi sıfırla"; }, 5000);
   };
@@ -179,7 +218,7 @@ function mountSettings(root) {
   root.querySelector("#sTheme").onchange = e => { s.theme = e.target.value; save(); applyTheme(); };
   root.querySelector("#sStart").onchange = e => { if (e.target.value) { state().start = e.target.value; save(); toast(`Başlangıç ${e.target.value}; bugün Gün ${programDay()}.`); } };
   root.querySelector("#sRate").oninput = e => { s.rate = +e.target.value; root.querySelector("#rateV").textContent = s.rate; save(); };
-  const fill = () => { const sel = root.querySelector("#sVoice"); const v = voiceList(); sel.innerHTML = `<option value="">Otomatik (Amerikan)</option>` + v.map(x => `<option value="${esc(x.name)}" ${x.name === s.voice ? "selected" : ""}>${esc(x.name)} (${esc(x.lang)})</option>`).join(""); };
+  const fill = () => { const sel = root.querySelector("#sVoice"); if (!sel || !sel.isConnected) return; const v = voiceList(); sel.innerHTML = `<option value="">Otomatik (Amerikan)</option>` + v.map(x => `<option value="${esc(x.name)}" ${x.name === s.voice ? "selected" : ""}>${esc(x.name)} (${esc(x.lang)})</option>`).join(""); };
   fill(); setTimeout(fill, 800);
   root.querySelector("#sVoice").onchange = e => setVoice(e.target.value);
   root.querySelector("#sTest").onclick = () => speak("Hi! I'm your English practice voice. How does this sound?");

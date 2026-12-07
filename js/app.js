@@ -1,5 +1,5 @@
 // Uygulama: yönlendirme, gezinme ve ortak düğmeler
-import { load, save, state, startTimer, programDay } from "./store.js";
+import { init, save, state, startTimer, programDay } from "./store.js";
 import { applyTheme, toggleTheme } from "./theme.js";
 import { speak } from "./speech.js";
 import { toast } from "./ui.js";
@@ -9,9 +9,6 @@ import { home, program, lessonView, grammar } from "./views-learn.js";
 import { vocab, speakList, scenario, pron, review } from "./views-practice.js";
 import { unitView, tools } from "./views-tools.js";
 
-load();
-applyTheme();
-startTimer();
 
 const NAV = [
   ["bugun", "Bugün"], ["dersler", "Dersler"], ["bolumler", "Bölümler"], ["gramer", "Gramer"], ["kelimeler", "Kelimeler"],
@@ -66,7 +63,30 @@ document.addEventListener("click", e => {
   }
 });
 
-document.getElementById("themeBtn").onclick = () => { toggleTheme(); save(); applyTheme(); };
-matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyTheme);
-window.addEventListener("hashchange", route);
-route();
+// Depolama uyarılarını sayfanın üstünde göster (kapatılabilir)
+function notice(msgs, kind = "info") {
+  const box = document.getElementById("storeNotice"); if (!box || !msgs.length) return;
+  box.hidden = false; box.className = "store-notice " + kind;
+  box.innerHTML = "";
+  const ul = document.createElement("ul");
+  msgs.forEach(m => { const li = document.createElement("li"); li.textContent = m; ul.appendChild(li); });
+  const close = document.createElement("button"); close.className = "mini-btn"; close.textContent = "Kapat"; close.onclick = () => { box.hidden = true; };
+  box.append(ul, close);
+}
+
+async function boot() {
+  const app = document.getElementById("app");
+  app.innerHTML = '<div class="wrap band"><p class="loading">Verilerin yükleniyor…</p></div>';
+  let r;
+  try { r = await init(msg => { toast(msg); notice([msg], "warn"); }); }
+  catch (e) { r = { mode: "memory", info: { warnings: [`Depolama başlatılamadı: ${e.message || e}. Bu oturumda ilerleme kaydedilmeyebilir; JSON yedeği al.`] } }; }
+  applyTheme();
+  startTimer();
+  const w = r.info?.warnings || [];
+  if (w.length) notice(w, r.mode === "idb" ? "info" : "warn");
+  document.getElementById("themeBtn").onclick = () => { toggleTheme(); save(); applyTheme(); };
+  matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyTheme);
+  window.addEventListener("hashchange", route);
+  route();
+}
+boot();

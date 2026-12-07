@@ -455,3 +455,18 @@ details.plain.card p{margin:0 0 12px;font-weight:600}
 .pcheck .note{margin:0}
 .practice-bar{max-height:50vh;overflow-y:auto}
 .sl .lbtns{display:flex;flex-direction:column;gap:4px}
+
+/* Depolama durumu */
+.store-notice{max-width:1180px;margin:10px auto 0;padding:10px 14px;border-radius:12px;display:flex;gap:12px;align-items:flex-start;justify-content:space-between;font-size:14px;margin-inline:max(4vw,16px)}
+.store-notice ul{margin:0;padding-left:18px}
+.store-notice.info{background:var(--blue-soft);color:var(--ink)}
+.store-notice.warn{background:var(--bad-soft);color:var(--ink)}
+@media(min-width:1260px){.store-notice{margin-inline:auto}}
+.loading{color:var(--soft);font-weight:600}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:8px 0 14px;font-size:15px}
+.kv dt{font-weight:700;color:var(--soft)}.kv dd{margin:0}
+.okbox{background:var(--good-soft);color:var(--good);padding:10px 14px;border-radius:12px;font-weight:600}
+.import-check{margin-top:12px}
+@media(max-width:600px){.kv{grid-template-columns:1fr}.kv dt{margin-top:6px}}
+.sec>input,.sec>select,.sec>textarea{display:block;width:calc(100% - 40px)}
+@media(max-width:600px){.sec>input,.sec>select,.sec>textarea{width:calc(100% - 28px)}}

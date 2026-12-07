@@ -1,21 +1,10 @@
-// Kalıcı durum (localStorage) · tarih yardımcıları · seri ve süre takibi
-const KEY = "ing90v2";
-const DEF = () => ({
-  v: 2,
-  start: "2026-10-31",
-  done: {},        // { gün: "YYYY-MM-DD" }
-  tests: {},       // { gün: {pct, best, n, date} }
-  srs: {},         // { id: {en, tr, ok, src, l, due, good, bad, last} }
-  fav: [],         // [[en, tr]] kalıp defteri
-  units: {},       // eski 12 bölümün "tamamladım" işaretleri
-  activity: {},    // { "YYYY-MM-DD": saniye }
-  quizBest: 0,     // genel mini test en iyi skor
-  settings: { theme: "auto", rate: 0.9, voice: "" },
-  last: { route: "bugun" }
-});
+// Uygulama durumu (bellekte) · tarih yardımcıları · seri ve süre takibi
+// Kalıcı kayıt services/storage.js (StorageService) üzerinden yapılır: IndexedDB, olmazsa localStorage.
+// Görünümler eskisi gibi state() ile okur, save() ile kaydeder; save() birkaç yüz ms içinde toplu yazar.
+import * as storage from "./services/storage.js";
 
-let S = DEF();
-let saveOk = true;
+let S = storage.DEF();
+let errHandler = null;
 
 export const pad = n => String(n).padStart(2, "0");
 export const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -24,41 +13,39 @@ export const today = () => ymd(new Date());
 export const addDays = (s, n) => { const d = parseYmd(s); d.setDate(d.getDate() + n); return ymd(d); };
 export const diffDays = (a, b) => Math.round((parseYmd(b) - parseYmd(a)) / 864e5);
 
-export function load() {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) S = Object.assign(DEF(), JSON.parse(raw));
-    else migrate();
-  } catch (e) { saveOk = false; }
-  S.settings = Object.assign(DEF().settings, S.settings || {});
-  return S;
+// Açılış: depoyu aç, gerekirse eski veriyi taşı. Uyarıları döndürür.
+export async function init(onError) {
+  errHandler = onError;
+  storage.bind(() => S, msg => errHandler && errHandler(msg));
+  const r = await storage.init();
+  S = r.S;
+  return r;
 }
 
-// Eski sürümün (tek sayfalık rehber) verilerini taşı
-function migrate() {
-  try {
-    const oldDone = JSON.parse(localStorage.getItem("ing90done") || "null");
-    if (oldDone) S.units = oldDone;
-    const oldNotes = JSON.parse(localStorage.getItem("ing90notes") || "null");
-    if (Array.isArray(oldNotes)) S.fav = oldNotes;
-  } catch (e) {}
-  save();
-}
-
-export function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(S)); saveOk = true; }
-  catch (e) { saveOk = false; }
-}
-export const canSave = () => saveOk;
+export function save() { storage.scheduleSave(); }
+export const flushNow = () => storage.flush();
+export const canSave = () => storage.getMode() !== "memory";
+export const storageMode = () => storage.getMode();
 export const state = () => S;
 
-export function replaceAll(obj) {
-  if (!obj || typeof obj !== "object" || obj.v !== 2) throw new Error("Bu dosya bu siteye ait bir yedek değil.");
-  S = Object.assign(DEF(), obj);
-  S.settings = Object.assign(DEF().settings, obj.settings || {});
-  save();
+// Yedek: dışa aktar / doğrula / uygula / geri al
+export const exportBackup = () => storage.exportBackup(S);
+export const parseBackup = text => storage.parseBackup(text);
+export async function applyBackup(parsed) {
+  await storage.flush();
+  const r = await storage.applyBackup(parsed, S);
+  S = r.S;
+  return r;
 }
-export function resetAll() { S = DEF(); save(); }
+export const undoAvailable = storage.undoAvailable;
+export async function undoImport() {
+  const text = storage.undoBackupText(); if (!text) throw new Error("Geri alınacak bir içe aktarma yok.");
+  const parsed = storage.parseBackup(text);
+  const r = await storage.applyBackup(parsed, S);
+  S = r.S; storage.clearUndo();
+}
+export async function resetAll() { await storage.resetStorage(); S = storage.DEF(); await storage.flush(); }
+export const storageStatus = () => storage.status();
 
 // Program günü: başlangıçtan bugüne
 export function programDay() {
@@ -84,8 +71,8 @@ export function startTimer() {
   timer = setInterval(() => {
     if (document.visibilityState === "visible") {
       const t = today();
-      S.activity[t] = (S.activity[t] || 0) + 15;
-      try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+      S.activity[t] = Math.min(86400, (S.activity[t] || 0) + 15);
+      save();
     }
   }, 15000);
 }
