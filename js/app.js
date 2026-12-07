@@ -8,10 +8,11 @@ import * as srs from "./srs.js";
 import { home, program, lessonView, grammar } from "./views-learn.js";
 import { vocab, speakList, scenario, pron, review } from "./views-practice.js";
 import { unitView, tools } from "./views-tools.js";
+import { patterns } from "./views-patterns.js";
 
 
 const NAV = [
-  ["bugun", "Bugün"], ["dersler", "Dersler"], ["bolumler", "Bölümler"], ["gramer", "Gramer"], ["kelimeler", "Kelimeler"],
+  ["bugun", "Bugün"], ["dersler", "Dersler"], ["bolumler", "Bölümler"], ["gramer", "Gramer"], ["kelimeler", "Kelimeler"], ["kaliplar", "Kalıplar"],
   ["konusma", "Konuşma"], ["telaffuz", "Telaffuz"], ["tekrar", "Tekrar"], ["araclar", "Araçlar"]
 ];
 
@@ -24,11 +25,13 @@ function route() {
   if ((m = h.match(/^ders-(\d{1,2})$/))) { v = lessonView(Math.min(90, Math.max(1, +m[1]))); tab = "dersler"; }
   else if ((m = h.match(/^bolum-(\d{1,2})$/))) { v = unitView(+m[1]); tab = "bolumler"; }
   else if ((m = h.match(/^konusma-([a-z]+)$/))) { v = scenario(m[1]); tab = "konusma"; }
+  else if ((m = h.match(/^kaliplar-([a-z]+)$/))) { v = patterns(m[1]); tab = "kaliplar"; }
   else switch (h) {
     case "dersler": v = program(); break;
     case "bolumler": v = unitView(Math.max(1, [1, 8, 15, 22, 31, 39, 46, 53, 61, 69, 76, 83].filter(x => x <= programDay()).length)); break;
     case "gramer": v = grammar(); break;
     case "kelimeler": v = vocab(); break;
+    case "kaliplar": v = patterns(); break;
     case "konusma": v = speakList(); break;
     case "telaffuz": v = pron(); break;
     case "tekrar": v = review(); break;

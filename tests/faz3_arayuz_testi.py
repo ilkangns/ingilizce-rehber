@@ -18,7 +18,7 @@ def make(activity=ACT, done_today=False, srs_due=True, srs=True, theme="light"):
             "srs": srs_d, "fav": [["Hold on", "Bekle"]], "units": {"0": True}, "activity": activity, "quizBest": 18,
             "speak": {"n": 4, "sum": 300, "scored": 4, "issues": 1}, "settings": {"theme": theme, "rate": 0.9, "voice": ""}, "last": {"route": "bugun"}}
 
-ROUTES = ["bugun", "dersler", "ders-1", "ders-9", "bolumler", "bolum-3", "gramer", "kelimeler", "konusma", "telaffuz", "tekrar", "araclar"]
+ROUTES = ["bugun", "dersler", "ders-1", "ders-9", "bolumler", "bolum-3", "gramer", "kelimeler", "kaliplar", "kaliplar-sert", "konusma", "telaffuz", "tekrar", "araclar"]
 
 with sync_playwright() as p:
     BR = os.environ.get("BR", "chromium"); b = getattr(p, BR).launch()
@@ -60,7 +60,7 @@ with sync_playwright() as p:
             sizes = pg.evaluate("()=>[...document.querySelectorAll('#bnav a,#bnav button')].map(e=>{const r=e.getBoundingClientRect();return [r.width,r.height]})")
             check("390px: alt menüde 5 düğme, her biri en az 44px dokunma alanı", len(sizes) == 5 and all(s[0] >= 44 and s[1] >= 44 for s in sizes), sizes)
         else:
-            check(f"{w}px: masaüstü/tablet üst sekmeleri aynen görünür, alt menü gizli", tvis and not bvis and pg.locator("#nav a").count() == 9)
+            check(f"{w}px: masaüstü/tablet üst sekmeleri aynen görünür, alt menü gizli", tvis and not bvis and pg.locator("#nav a").count() == 10)
         check(f"{w}px: konsol hatası yok", not pg.errs, pg.errs[:3])
         ctx.close()
 
@@ -77,7 +77,7 @@ with sync_playwright() as p:
     check("Dış bağlantılar yalnızca playphrase.me'ye gidiyor ve yeni sekmede açılıyor", all(h.startswith("https://www.playphrase.me/") for h in external))
     go(pg, "bugun")
     mods = pg.evaluate("()=>[...document.querySelectorAll('.mod')].map(a=>a.getAttribute('href'))")
-    check("8 modül kartı var ve her biri bir menü bölümüne gidiyor", mods == ["#dersler", "#bolumler", "#gramer", "#kelimeler", "#konusma", "#telaffuz", "#tekrar", "#araclar"], mods)
+    check("9 modül kartı var ve her biri bir menü bölümüne gidiyor", mods == ["#dersler", "#bolumler", "#gramer", "#kelimeler", "#kaliplar", "#konusma", "#telaffuz", "#tekrar", "#araclar"], mods)
     check("Bağlantı turunda konsol hatası yok", not pg.errs, pg.errs[:3])
     ctx.close()
 
@@ -91,7 +91,7 @@ with sync_playwright() as p:
     check("Alt menü: Bugün, Dersler, Konuşma, Tekrar geçişleri ve aktif işaret doğru", ok)
     check("Alt menü: Tekrar düğmesinde bekleyen kart sayısı", pg.locator("#bnav .bdot").inner_text() == "7")
     pg.click("#moreBtn"); pg.wait_for_timeout(150)
-    check("'Diğer' menüsü açılıyor, 5 bölüm listeliyor, aria-expanded=true", pg.locator("#moreSheet").is_visible() and pg.locator("#moreList a").count() == 5 and pg.get_attribute("#moreBtn", "aria-expanded") == "true")
+    check("'Diğer' menüsü açılıyor, 6 bölüm listeliyor, aria-expanded=true", pg.locator("#moreSheet").is_visible() and pg.locator("#moreList a").count() == 6 and pg.get_attribute("#moreBtn", "aria-expanded") == "true")
     pg.click("#moreList a[href='#gramer']"); pg.wait_for_timeout(300)
     check("'Diğer' > Gramer: sayfa açıldı, menü kapandı, alt menüde 'Gramer' aktif", pg.url.endswith("#gramer") and not pg.locator("#moreSheet").is_visible() and "cur" in pg.get_attribute("#moreBtn", "class") and pg.locator("#moreBtn").inner_text().strip() == "Gramer")
     pg.click("#moreBtn"); pg.keyboard.press("Escape"); pg.wait_for_timeout(100)

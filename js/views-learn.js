@@ -10,6 +10,8 @@ import { state, save, today, addDays, programDay, streak, markActive } from "./s
 import * as srs from "./srs.js";
 import { speak, toggleRecord, recOk } from "./speech.js";
 import { renderTest } from "./quiz.js";
+import { PATTERN_TOTAL, patternStats } from "./views-patterns.js";
+import PATTERNS from "./data/patterns.js";
 
 const S = () => state();
 const doneCount = () => Object.keys(S().done).length;
@@ -31,6 +33,7 @@ const MOD_IC = {
   konusma: ic('<path d="M21 12a8 8 0 01-11.6 7.1L4 20l1.1-4.4A8 8 0 1121 12z"/>'),
   telaffuz: ic('<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>'),
   tekrar: ic('<path d="M20 12a8 8 0 11-2.3-5.7M20 4v5h-5"/>'),
+  kaliplar: ic('<path d="M7 7h4v4c0 3-1.5 4.5-4 5M15 7h4v4c0 3-1.5 4.5-4 5"/>'),
   araclar: ic('<path d="M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>')
 };
 export function home() {
@@ -51,12 +54,14 @@ export function home() {
   ];
   const goalsDone = goals.filter(g => g.done).length;
   const fresh = !dc && weekSec < 60 && !st.total;
+  const pst = patternStats();
   const unitsDone = Object.values(S().units).filter(Boolean).length, favN = S().fav.length;
   const mods = [
     { k: "dersler", t: "Dersler", d: "90 günlük program: her gün konu, örnekler, diyalog ve test.", p: pct, s: `${dc}/90 ders tamamlandı` },
     { k: "bolumler", t: "Bölümler", d: "12 bölümün konu özetleri, kalıpları ve alıştırmaları.", p: Math.round(unitsDone / U.length * 100), s: `${unitsDone}/${U.length} bölüm işaretlendi` },
     { k: "gramer", t: "Gramer", d: `${GRAMMAR.length} konu: formüller, örnekler ve sık yapılan hatalar.`, s: "Konu dizini" },
     { k: "kelimeler", t: "Kelimeler", d: `${VOCAB.length} kelime, 16 kategori, okunuş ve örnek cümle.`, p: st.total ? Math.round(st.learned / st.total * 100) : undefined, s: st.total ? `${st.learned} öğrenildi · ${st.total} kart listede` : "Henüz kart eklenmedi" },
+    { k: "kaliplar", t: "Kalıplar", d: `${PATTERN_TOTAL} günlük konuşma kalıbı, ${PATTERNS.length} konuya ayrılmış.`, p: pst.inList ? Math.round(pst.inList / PATTERN_TOTAL * 100) : undefined, s: pst.inList ? `${pst.inList} kalıp tekrar listende` : "Henüz tekrar listene eklenmedi" },
     { k: "konusma", t: "Konuşma", d: `${SCEN.length} günlük hayat senaryosu ile sesli pratik.`, s: sp.n ? `${sp.n} konuşma kontrolü yapıldı` : "Henüz konuşma kontrolü yok" },
     { k: "telaffuz", t: "Telaffuz", d: `${PRON.length} ses konusu: dinle, tekrarla, karşılaştır.`, s: "Ses konuları" },
     { k: "tekrar", t: "Tekrar", d: "Aralıklı tekrar ile kelime ve kalıpları unutma.", badge: st.due || "", s: st.total ? (st.due ? `${st.due} kart bugün bekliyor` : "Bugünlük tekrar bitti") : "Liste boş" },
