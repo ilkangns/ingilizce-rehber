@@ -19,14 +19,15 @@ function pickVoice() {
 }
 
 // Metni oku; slow = yavaş mod
-export function speak(text, slow = false, onEnd) {
+// rateMul: isteğe bağlı hız çarpanı (öğretmenin "yavaş / normal / hızlı" ayarı); verilmezse ayardaki hız
+export function speak(text, slow = false, onEnd, rateMul = 1) {
   if (!ttsOk()) { onEnd && onEnd(); return false; }
   try {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text.replace(/[↗↘]/g, ""));
     u.lang = "en-US";
     const r = Number(state().settings.rate) || 0.9;
-    u.rate = slow ? Math.max(0.5, r - 0.35) : r;
+    u.rate = Math.min(1.4, Math.max(0.5, (slow ? Math.max(0.5, r - 0.35) : r) * (Number(rateMul) || 1)));
     const v = pickVoice(); if (v) u.voice = v;
     if (onEnd) { u.onend = onEnd; u.onerror = onEnd; }
     speechSynthesis.speak(u);

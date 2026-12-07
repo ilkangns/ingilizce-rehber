@@ -109,15 +109,74 @@ export const FREE_TOPICS = {
     ["Do you watch series in English?", "Dizileri İngilizce izler misin?", "Yes, I watch them with subtitles."],
     ["What music do you listen to when you work?", "Çalışırken ne tür müzik dinlersin?", "I listen to relaxing music."]] }
 };
-export const FREE_LIST = "work, food, hobbies, travel, family or movies";
+Object.assign(FREE_TOPICS, {
+  sports: { name: "sports", re: /\b(sport|sports|football|soccer|basketball|gym|running|swimming|match|team)\b/, qs: [
+    ["Do you like sports?", "Spor sever misin?", "Yes, I like football."],
+    ["Which sport do you like to watch?", "Hangi sporu izlemeyi seversin?", "I like watching football."],
+    ["Do you do any sport yourself?", "Kendin spor yapıyor musun?", "I go walking every evening."],
+    ["Which team do you support?", "Hangi takımı tutuyorsun?", "I support Beşiktaş."],
+    ["What's the best match you have ever watched?", "İzlediğin en iyi maç hangisiydi?", "The best match was a final last year."]] },
+  technology: { name: "technology", re: /\b(technology|phone|phones|computer|computers|internet|app|apps|ai|robot|robots|automation|plc)\b/, qs: [
+    ["How many hours a day do you use your phone?", "Günde kaç saat telefon kullanıyorsun?", "I use my phone about three hours a day."],
+    ["What app do you use the most?", "En çok hangi uygulamayı kullanıyorsun?", "I use WhatsApp the most."],
+    ["Do you use technology at work?", "İşte teknoloji kullanıyor musun?", "Yes, I use a computer and machines."],
+    ["Is technology making life easier or harder?", "Teknoloji hayatı kolaylaştırıyor mu, zorlaştırıyor mu?", "I think it makes life easier."],
+    ["What new technology do you want to learn?", "Hangi yeni teknolojiyi öğrenmek istersin?", "I want to learn automation."]] },
+  city: { name: "your city", re: /\b(city|town|home|house|neighbourhood|neighborhood|hatay|osmaniye|istanbul|ankara|adana)\b/, qs: [
+    ["Where do you live?", "Nerede yaşıyorsun?", "I live in Osmaniye."],
+    ["What do you like about your city?", "Şehrinde neyi seviyorsun?", "I like the food and the people."],
+    ["Is there anything you don't like about it?", "Sevmediğin bir şey var mı?", "The traffic is bad."],
+    ["Where should a tourist go in your city?", "Bir turist şehrinde nereye gitmeli?", "They should visit the old bazaar."],
+    ["Do you live in a house or a flat?", "Müstakil evde mi, dairede mi oturuyorsun?", "I live in a flat."]] },
+  plans: { name: "plans and dreams", re: /\b(plan|plans|future|dream|dreams|goal|goals|next year|tomorrow)\b/, qs: [
+    ["What are your plans for this week?", "Bu haftaki planların neler?", "I'm going to start a new job."],
+    ["What do you want to do next year?", "Gelecek yıl ne yapmak istiyorsun?", "I want to speak English well."],
+    ["What is your biggest dream?", "En büyük hayalin ne?", "My dream is to travel around the world."],
+    ["What do you need to learn for your goals?", "Hedeflerin için ne öğrenmen gerekiyor?", "I need to learn English and automation."],
+    ["Where do you see yourself in five years?", "Beş yıl sonra kendini nerede görüyorsun?", "I see myself as a senior engineer."]] }
+});
+export const FREE_LIST = "work, food, hobbies, travel, family, movies, sports, technology, your city or plans";
 // Daha özel konular önce: "movies" hem filmler hem hobiler kelimesidir, filmler seçilmeli
-const TOPIC_ORDER = ["movies", "work", "food", "travel", "family", "hobbies"];
+const TOPIC_ORDER = ["movies", "sports", "technology", "plans", "work", "food", "travel", "family", "city", "hobbies"];
 export function freeTopic(said) {
   const t = clean(said);
   for (const k of TOPIC_ORDER) if (FREE_TOPICS[k].re.test(t)) return k;
   return null;
 }
-export const SWITCH = /\b(let's talk about|lets talk about|talk about|change the topic|another topic|new topic)\b/;
+export const SWITCH = /\b(let's talk about|lets talk about|talk about|can we talk about|i want to talk about|how about talking about|change the topic|change topic|another topic|new topic|something else|different topic)\b/;
+// "Sen seç", "fark etmez" → henüz konuşulmamış bir konu
+export const SURPRISE = /\b(surprise me|you choose|you pick|anything|whatever|i don't mind|any topic|random|sen seç|fark etmez)\b/;
+export const TOPIC_KEYS = () => Object.keys(FREE_TOPICS);
 export const topicTurns = k => FREE_TOPICS[k].qs.map(([q, tr, ex]) => ({ q, tr, ex, simple: q, help: `Konu: ${FREE_TOPICS[k].name}. ${tr} Örnek: "${ex}"`, ack: ["Nice!", "I see.", "Interesting!", "That's great!", "Cool!"] }));
-export const chooseTurn = () => ({ q: `What would you like to talk about? ${FREE_LIST[0].toUpperCase() + FREE_LIST.slice(1)}?`, tr: "Ne hakkında konuşmak istersin? İş, yemek, hobiler, seyahat, aile ya da filmler?", simple: `Choose a topic: ${FREE_LIST}.`, help: "Bir konu seç. Örneğin 'Let's talk about food.' de.", ex: "Let's talk about food.", choose: true });
-export const moreTurn = () => ({ q: "Do you want to talk about another topic?", tr: "Başka bir konu hakkında konuşmak ister misin?", simple: "Another topic? Yes or no?", help: "Başka konuya geçmek isteyip istemediğini soruyor. 'Yes, let's talk about travel.' ya da 'No, thanks.'", ex: "Yes, let's talk about travel.", yn: true, more: true });
+export const chooseTurn = (again) => ({ q: again ? "Great! What do you want to talk about now? You can also say \"you choose\"." : `What would you like to talk about? ${FREE_LIST[0].toUpperCase() + FREE_LIST.slice(1)}?`, tr: "Ne hakkında konuşmak istersin? İş, yemek, hobiler, seyahat, aile, filmler, spor, teknoloji, şehrin ya da planların? \"You choose\" dersen ben seçerim.", simple: `Choose a topic: ${FREE_LIST}.`, help: "Bir konu seç. Örneğin 'Let's talk about food.' de ya da 'You choose.' de.", ex: "Let's talk about food.", choose: true });
+// Sohbet sırasında başka bir konudan bahsedilince: "You mentioned football. Shall we talk about sports next?"
+export const offerTurn = k => ({ q: `You mentioned ${FREE_TOPICS[k].name}. Shall we talk about ${FREE_TOPICS[k].name} next?`, tr: `${FREE_TOPICS[k].name} konusundan bahsettin. Sıradaki konu bu olsun mu?`, simple: `${FREE_TOPICS[k].name}: yes or no?`, help: "Konuyu değiştirmek isteyip istemediğini soruyor. 'Yes, sure!' ya da 'No, let's continue.'", ex: "Yes, sure!", yn: true, offer: k });
+export const moreTurn = () => ({ q: "Do you want to talk about another topic? You can name one or say \"you choose\".", tr: "Başka bir konu hakkında konuşmak ister misin?", simple: "Another topic? Yes or no?", help: "Başka konuya geçmek isteyip istemediğini soruyor. 'Yes, let's talk about travel.' ya da 'No, thanks.'", ex: "Yes, let's talk about travel.", yn: true, more: true });
+
+/* ---------- Cevap çeşitliliği ---------- */
+// Oturum başına tohumlu rastgele sayı (testte tekrarlanabilir, gerçek kullanımda her seferinde farklı)
+export function rng(seed) { let a = (seed >>> 0) || 1; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+export const POOLS = {
+  ack: ["Great!", "I see.", "Nice!", "Okay!", "Good answer!", "Cool!", "That's interesting!", "Oh, really? Nice!", "Got it.", "Sounds good!", "Wonderful!", "Thanks for telling me.", "That makes sense.", "Fantastic!", "Lovely!"],
+  short: ["Good!", "Nice!", "Okay!", "Great!", "Alright!"],
+  reflectTail: ["Nice!", "That's great!", "Cool!", "Interesting!", "How lovely!", "Sounds fun!"],
+  repeatOk: ["Well done! I understood every word.", "Very clear! Great.", "Perfect, that was clear.", "Excellent, every word was clear.", "Great job, that was very clear!"],
+  repeatAgain: ["Almost! Listen again: \"{x}\" Try one more time.", "Almost! Listen once more: \"{x}\" And try again.", "Almost there! Listen again: \"{x}\" One more try."],
+  full: ["Can you say a full sentence? For example: \"{x}\"", "Try a longer answer. For example: \"{x}\"", "Can you tell me in a full sentence? Like this: \"{x}\""],
+  // Sonraki soruya geçerken arada kullanılan kısa cümleler; hep kullanılmaz, soru metni değişmez
+  bridge: ["Next question.", "Let me ask you something.", "Now tell me.", "I'm curious.", "Here's my next question.", "Okay, let's go on."]
+};
+// Son kullanılanları tekrar etmeden havuzdan seçer
+export function vary(s, pool, fill) {
+  const arr = POOLS[pool] || pool, rec = s.recent || (s.recent = []);
+  const fresh = arr.filter(x => !rec.includes(x));
+  const x = (fresh.length ? fresh : arr)[Math.floor((s.rand ? s.rand() : Math.random()) * (fresh.length ? fresh.length : arr.length))];
+  rec.push(x); if (rec.length > 6) rec.shift();
+  return fill !== undefined ? x.replace("{x}", fill) : x;
+}
+// Soruyu bazen bir bağlaçla bağlar: "Where are you from?" → "So, where are you from?"
+export function bridgeQ(s, q) {
+  if (!q || /^(let's|now say|say after|earlier|you said|make a sentence|tell me|i |i'm|here|good|hi|hello|hey)/i.test(q) || !/\?$/.test(q.trim())) return q;
+  if ((s.rand ? s.rand() : Math.random()) > 0.3) return q;
+  return `${vary(s, "bridge")} ${q}`;
+}

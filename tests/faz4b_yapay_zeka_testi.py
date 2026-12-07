@@ -88,7 +88,8 @@ with sync_playwright() as p:
     typed(pg, "ok bye")
     pg.wait_for_selector(".tsum", timeout=8000)
     sm = pg.locator(".tsum").inner_text()
-    check("Öğretmen konuşmayı bitirince özet: yapay zekâ ile kaç kez konuşuldu, düzeltmeler", "Yapay zekâ öğretmenle 4 kez konuştun" in sm and "I went to the market yesterday." in sm)
+    tiles = dict(pg.evaluate("[...document.querySelectorAll('.rt')].map(t=>[t.querySelector('span').textContent,t.querySelector('b').textContent])"))
+    check("Öğretmen konuşmayı bitirince rapor: yapay zekâ modu, 3 İngilizce cevap (biri Türkçeydi), düzeltme", "yapay zekâ öğretmen" in sm and tiles.get("İngilizce cevap") == "3" and tiles.get("Düzeltme") == "1" and "I went to the market yesterday." in sm, tiles)
     S = pg.evaluate(STATE); h = [x for x in S["history"] if x.get("type") == "teacher"]
     check("İlerleme: pratik 'ai' modunda kaydedildi, düzeltme mistakes'e yazıldı", len(h) == 1 and h[0]["mode"] == "ai" and h[0]["answered"] == 4 and any(m.get("corrected") == "I went to the market yesterday." for m in S["mistakes"]))
     check("Mevcut ilerleme korunuyor (dersler, testler, kartlar, defter, eski kopya)", sorted(S["done"]) == sorted(LEGACY["done"]) and S["tests"] == LEGACY["tests"] and set(LEGACY["srs"]) <= set(S["srs"]) and S["fav"] == LEGACY["fav"] and pg.evaluate("()=>localStorage.getItem('ing90v2')") == before)

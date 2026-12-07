@@ -679,3 +679,16 @@ main:focus-visible{outline:none}
 .tsug{margin:8px 0 0;font-size:14px;background:var(--good-soft);border-radius:8px;padding:6px 10px}
 .tsug .mini-btn{margin-left:4px}
 #tErr p{margin:0}#tErr .btns{margin-top:8px}
+/* Faz 4.2: kişisel kartlar, ses ayarları, öğrenme raporu */
+.tcard.pers{background:var(--good-soft);border-color:color-mix(in srgb,var(--good) 40%,var(--line))}
+.tcard.pers .tc-k{color:var(--good)}
+.taud{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:14px}
+.taud-l{font-weight:600;color:var(--soft)}
+.taud .seg button{min-height:36px;padding:0 12px}
+.taud .chk{font-size:14px}
+.rstats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:12px 0}
+.rt{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:2px}
+.rt b{font:800 22px/1.1 Archivo,sans-serif}.rt span{font-size:12.5px;color:var(--soft)}
+@media(max-width:760px){.rstats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.rgood li::marker{color:var(--good)}
+.tsum h3{margin-top:16px}

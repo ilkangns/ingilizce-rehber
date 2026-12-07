@@ -5,7 +5,7 @@
 // "benden sonra tekrar et" adımında söyleneni beklenen cümleyle karşılaştırır. Cevabın anlamını gerçekten anlayamaz.
 import { grammarCheck, compare, hint } from "../speakcheck.js";
 import { clean } from "./textutil.js";
-import { answerBack, onlyQuestion, topicOf, followTurn, reflect, freeTopic, topicTurns, chooseTurn, moreTurn, FREE_TOPICS, FREE_LIST, SWITCH } from "./talk.js";
+import { answerBack, onlyQuestion, topicOf, followTurn, reflect, freeTopic, topicTurns, chooseTurn, moreTurn, offerTurn, FREE_TOPICS, FREE_LIST, SWITCH, SURPRISE, TOPIC_KEYS, rng, vary, bridgeQ } from "./talk.js";
 export { clean };
 
 /* ---------- Yardımcılar ---------- */
@@ -82,7 +82,8 @@ export const looksTurkish = said => TR_CHARS.test(said) && TR_WORDS.test(clean(s
 export function createSession(script, ctx = {}) {
   const level = ctx.level || 1;
   const turns = buildTurns(script, ctx).filter(t => !t.lvl || t.lvl <= level);
-  return { script, ctx, level, turns, i: 0, tries: 0, help: 0, slots: {}, log: [], corrections: [], pron: [], praised: new Set(), answered: 0, done: false, fu: 0, usedTopics: new Set(), topics: new Set() };
+  return { script, ctx, level, turns, i: 0, tries: 0, help: 0, slots: {}, log: [], corrections: [], pron: [], praised: new Set(), answered: 0, done: false, fu: 0, usedTopics: new Set(), topics: new Set(),
+    rand: rng(ctx.rseed ?? (Date.now() ^ Math.floor(Math.random() * 1e9))), recent: [], utter: [], fixResults: [], wordUse: [], offered: new Set(), curTopic: null, phrases: [] };
 }
 function buildTurns(script, ctx) {
   const pats = (ctx.patterns || []).filter(p => p[0].split(" ").length <= 8 && !/[\/…]/.test(p[0]));
@@ -122,6 +123,7 @@ export function respond(s, said, alts = []) {
   }
   if (META.slow.test(text) && text.split(" ").length <= 6) return out({ en: t.repeat ? `"${t.repeat}"` : t.q, slow: true, tr: t.tr, kind: "repeat" });
   if (META.repeat.test(text)) return out({ en: t.repeat ? `Again: "${t.repeat}"` : t.q, slow: true, tr: t.tr, kind: "repeat" });
+  s.utter.push({ text: said, tr: looksTurkish(said) });
   if (looksTurkish(said)) {
     return out({ en: `Let's try it in English! You can say: "${t.ex}"`, tr: `Hadi İngilizce deneyelim! Şöyle diyebilirsin: "${t.ex}"`, note: `İngilizce söylemeyi dene. ${t.help || ""}`, showTr: true, kind: "english", example: t.ex });
   }
@@ -134,23 +136,44 @@ export function respond(s, said, alts = []) {
   const meAns = t.repeat ? null : answerBack(s, said, t.q);
   if (meAns && onlyQuestion(said)) return out({ en: `${meAns} ${t.choose || t.more ? t.q : "And you? " + t.q}`, tr: t.tr, kind: "back", example: t.ex });
 
-  // Serbest sohbet: konu seçimi, konu değiştirme, başka konu ister misin
+  // Hatalarımı çalış: aynı hata yeniden yapılıyor mu?
+  if (t.fix) {
+    const n = text.split(" ").length, origRule = grammarCheck(t.fix.text).some(x => x.why === t.fix.ruleId);
+    const ok = n >= 2 && (origRule ? !grammarCheck(said).some(x => x.why === t.fix.ruleId) : compare(t.ex, said).errors <= 1);
+    if (ok) { s.answered++; s.fixResults.push({ m: t.fix, ok: true, said }); return out(next(s, vary(s, ["That's correct now! Well done.", "Perfect! You fixed it.", "Yes, that's right! Great job.", "Exactly right. Nice work!"]), null)); }
+    s.tries++;
+    if (s.tries >= 2) { s.answered++; s.fixResults.push({ m: t.fix, ok: false, said }); return out(next(s, `Good try. The correct way is: "${t.ex}" Let's keep going.`, `Doğrusu: "${t.ex}". ${t.fix.ruleId}`)); }
+    return out({ en: `Not quite. Listen: "${t.ex}" Now you try.`, tr: `Tam değil. Dinle ve tekrar dene: "${t.ex}"`, note: `${t.fix.ruleId} ${t.fix.corrected || ""}`.trim(), kind: "fix", example: t.ex, expect: t.ex });
+  }
+
+  // Serbest sohbet: konu seçimi, konu değiştirme, konu önerme, başka konu ister misin
   if (s.script.free && !t.repeat) {
-    const k = freeTopic(said);
-    if (t.choose || (SWITCH.test(clean(said)) && k)) {
-      let key = k;
-      if (!key && s.tries < 1) { s.tries++; return out({ en: `Please choose one topic: ${FREE_LIST}.`, tr: "Lütfen bir konu seç: iş, yemek, hobiler, seyahat, aile ya da filmler.", note: "Örneğin: \"Let's talk about food.\"", kind: "full", example: "Let's talk about food." }); }
-      key = key || "hobbies"; s.topics.add(key); s.answered++;
-      s.turns.splice(s.i + 1, Infinity, ...topicTurns(key), moreTurn());
-      return out(next(s, `${t.choose ? "Great" : "Sure"}! Let's talk about ${FREE_TOPICS[key].name}.`, null));
+    const k = freeTopic(said), ct = clean(said);
+    const fresh = () => { const left = TOPIC_KEYS().filter(x => !s.topics.has(x)); return left.length ? left[Math.floor(s.rand() * left.length)] : "hobbies"; };
+    const go = (key, lead) => { s.topics.add(key); s.curTopic = key; s.answered++; s.turns.splice(s.i + 1, Infinity, ...topicTurns(key), moreTurn()); return out(next(s, `${lead} Let's talk about ${FREE_TOPICS[key].name}.`, null)); };
+    if (t.choose || (SWITCH.test(ct) && (k || SURPRISE.test(ct)))) {
+      if (SURPRISE.test(ct) && !k) return go(fresh(), "Okay, I'll choose!");
+      if (!k && s.tries < 1) { s.tries++; return out({ en: `Please choose one topic: ${FREE_LIST}. Or say "you choose".`, tr: "Lütfen bir konu seç ya da \"you choose\" de.", note: "Örneğin: \"Let's talk about food.\"", kind: "full", example: "Let's talk about food." }); }
+      return go(k || fresh(), t.choose ? "Great!" : "Sure!");
+    }
+    if (SWITCH.test(ct) && !t.more && !t.offer) { s.answered++; s.turns.splice(s.i + 1, Infinity, chooseTurn(true)); return out(next(s, "Sure, let's change the topic.", null)); }
+    if (t.offer) {
+      s.answered++;
+      if (isYes(ct) && !/\b(no|not now|later)\b/.test(ct)) return go(t.offer, "Great!");
+      return out(next(s, "Okay, let's continue.", null));
     }
     if (t.more) {
       s.answered++;
-      if (isNo(clean(said)) && !k && !isYes(clean(said).replace(/\bno\b/, ""))) return out(next(s, "Okay!", null));
+      if (SURPRISE.test(ct)) return go(fresh(), "Okay, I'll choose!");
+      if (isNo(ct) && !k && !isYes(ct.replace(/\bno\b/, ""))) return out(next(s, "Okay!", null));
       if (s.topics.size >= 4) return out(next(s, "We talked about a lot today!", null));
-      s.turns.splice(s.i + 1, Infinity, ...(k ? [...topicTurns(k), moreTurn()] : [chooseTurn()]));
-      if (k) s.topics.add(k);
-      return out(next(s, k ? `Great! Let's talk about ${FREE_TOPICS[k].name}.` : "Great!", null));
+      if (k) return go(k, "Great!");
+      s.turns.splice(s.i + 1, Infinity, chooseTurn(true));
+      return out(next(s, "", null));
+    }
+    // Cevapta başka bir konudan bahsedildiyse bir kez öner (konu sonundaki soruya kadar)
+    if (k && k !== s.curTopic && !s.topics.has(k) && !s.offered.has(k) && s.curTopic && s.turns.slice(s.i + 1).some(x => !x.more)) {
+      s.offered.add(k); s.turns.splice(s.i + 1, 0, offerTurn(k));
     }
   }
 
@@ -160,7 +183,7 @@ export function respond(s, said, alts = []) {
     const best = cands.reduce((a, b) => compare(t.repeat, b).errors < compare(t.repeat, a).errors ? b : a, cands[0]);
     const c = compare(t.repeat, best);
     const subs = c.ops.filter(o => o.t === "sub"), miss = c.ops.filter(o => o.t === "miss");
-    if (c.exact) { s.answered++; return out(next(s, pick(["Well done! I understood every word.", "Very clear! Great.", "Perfect, that was clear."], s.i), null)); }
+    if (c.exact) { s.answered++; s.phrases.push({ en: t.repeat, ok: t.ok, ok2: true }); return out(next(s, vary(s, "repeatOk"), null)); }
     s.tries++;
     const okN = c.ops.filter(o => o.t === "ok").length, total = c.ops.filter(o => o.t !== "extra").length;
     const different = okN / Math.max(1, total) < 0.4;
@@ -168,8 +191,8 @@ export function respond(s, said, alts = []) {
       ? [{ word: t.repeat, heard: best, tip: "Farklı bir cümle duyuldu, bu yüzden kelime kelime yorum yapamıyorum. Önce cümleyi yavaş dinle, sonra aynı cümleyi tekrar et." }]
       : [...subs.map(o => ({ word: o.e, heard: o.s, tip: hint(o) })), ...(miss.length ? [{ word: miss.map(o => o.e).join(", "), heard: "", tip: `Şu kelime${miss.length > 1 ? "ler" : ""} duyulmadı: ${miss.map(o => o.e).join(", ")}. Küçük kelimeleri de yutmadan söyle.` }] : [])];
     if (!different) s.pron.push(...fb.map(f => ({ ...f, phrase: t.repeat })));
-    if (s.tries >= 2) { s.answered++; return out(next(s, "Good effort! Let's keep going.", null, fb, best)); }
-    return out({ en: `Almost! Listen again: "${t.repeat}" Try one more time.`, tr: `Neredeyse! Tekrar dinle ve bir kez daha dene.`, fb, heard: best, expect: t.repeat, kind: "pron" });
+    if (s.tries >= 2) { s.answered++; s.phrases.push({ en: t.repeat, ok: t.ok, ok2: false }); return out(next(s, "Good effort! Let's keep going.", null, fb, best)); }
+    return out({ en: vary(s, "repeatAgain", t.repeat), tr: `Neredeyse! Tekrar dinle ve bir kez daha dene.`, fb, heard: best, expect: t.repeat, kind: "pron" });
   }
 
   // Soru adımı: gramer düzeltmesi (konuşmayı kesmeden) + cevabı tanıma
@@ -187,18 +210,20 @@ export function respond(s, said, alts = []) {
   const matched = !!slotVal || (t.match ? t.match.test(text) : false) || (t.yn ? (isYes(text) || isNo(text)) : false) || (!t.match && !t.slot && n >= 2) || n >= 4;
   if (!matched && s.tries < 1) {
     s.tries++;
-    return out({ en: [tip, `Can you say a full sentence? For example: "${t.ex}"`].filter(Boolean).join(" "), tr: `Tam bir cümleyle söyleyebilir misin? Örnek: "${t.ex}"`, note, kind: "full", example: t.ex });
+    return out({ en: [tip, t.word ? `Try to use the word "${t.word.en}". For example: "${t.ex}"` : vary(s, "full", t.ex)].filter(Boolean).join(" "), tr: `Tam bir cümleyle söyleyebilir misin? Örnek: "${t.ex}"`, note, kind: "full", example: t.ex });
   }
   s.answered++;
+  if (t.word) s.wordUse.push({ w: t.word, used: !!(t.match && t.match.test(text)), said });
   // Programdan bir kelime kullandıysa övgü (oturumda kelime başına bir kez)
   let praise = null;
   for (const w of s.ctx.knownWords || []) { if (!s.praised.has(w) && new RegExp(`\\b${w.replace(/[^a-z' ]/g, "")}\\b`).test(text)) { s.praised.add(w); praise = `Nice, you used "${w}" from your lessons!`; break; } }
   // Tepki seçimi: evet/hayır sorusunda cevaba göre (ack[0] evet, ack[1] hayır); bilgi yakalandıysa onu kullanan tepki
-  const acks = t.ack || ["Great!", "I see.", "Nice!", "Okay!", "Good answer!"];
+  const acks = t.ack || null;
   let ack;
-  if (t.yn && acks.length > 1 && (isYes(text) || isNo(text))) ack = isNo(text) && !isYes(text.replace(/\bnot bad\b/, "")) ? acks[1] : acks[0];
+  if (!acks) ack = vary(s, "ack");
+  else if (t.yn && acks.length > 1 && (isYes(text) || isNo(text))) ack = isNo(text) && !isYes(text.replace(/\bnot bad\b/, "")) ? acks[1] : acks[0];
   else if (slotVal) ack = acks.find(a => a.includes(`{${t.slot}}`)) || pick(acks, s.answered);
-  else { const plain = acks.filter(a => !/\{/.test(a)); ack = plain.length ? pick(plain, s.answered) : "Great!"; }
+  else { const plain = acks.filter(a => !/\{/.test(a)); ack = plain.length ? vary(s, plain) : vary(s, "ack"); }
   if (t.slot && slotVal) ack = ack.replace(`{${t.slot}}`, slotVal);
   ack = ack.replace(/\{\w+\}/g, "").replace(/\s+([!.,])/g, "$1");
   const generic = !slotVal && !(t.yn && (isYes(text) || isNo(text)));
@@ -210,7 +235,7 @@ export function respond(s, said, alts = []) {
     if (tp && !(nx && nx.repeat) && !rest.some(x => x.q === tp.q || tp.re.test(clean(x.q)))) { s.usedTopics.add(tp.k); s.fu++; s.turns.splice(s.i + 1, 0, followTurn(tp)); if (generic) ack = tp.c; followed = true; }
   }
   // Söyleneni yansıtma ("You love cooking? That's great!"): genel tepkilerin bir kısmında, hata yoksa
-  if (!followed && generic && !issues.length && s.answered % 2 === 1) { const r = reflect(said); if (r) ack = `${r} ${pick(["Nice!", "That's great!", "Cool!", "Interesting!"], s.i)}`; }
+  if (!followed && generic && !t.word && !issues.length && s.rand() < 0.5) { const r = reflect(said); if (r) ack = `${r} ${vary(s, "reflectTail")}`; }
   // Öğrenci hem cevap verip hem soru sorduysa ("I'm fine, and you?") öğretmenin kendi cevabı tepkinin yerini alır
   return out(next(s, [meAns || ack, tip, praise].filter(Boolean).join(" ").replace(/^./, c => c.toUpperCase()), note));
 }
@@ -222,12 +247,28 @@ function next(s, lead, note, fb, heard) {
     return { en: `${lead} That's the end of our practice. You did a great job today. See you next time!`, tr: "Pratiğimizin sonu. Bugün çok iyi iş çıkardın. Bir dahaki sefere görüşürüz!", note, fb, heard, done: true, kind: "end" };
   }
   const t = cur(s);
-  return { ...ask(t), en: `${lead} ${t.q}`.trim(), note, fb, heard, kind: "ask" };
+  return { ...ask(t), en: `${lead} ${t.fu || t.offer || t.fix || t.word ? t.q : bridgeQ(s, t.q)}`.trim(), note, fb, heard, kind: "ask" };
 }
 
 // Oturum özeti: ilerleme kaydına yazılacak bilgiler
 export function summary(s) {
-  return { scenario: s.script.id, turns: s.turns.length, answered: s.answered, corrections: s.corrections, pron: s.pron, usedWords: [...s.praised], finished: s.done };
+  return { scenario: s.script.id, turns: s.turns.length, answered: s.answered, corrections: s.corrections, pron: s.pron, usedWords: [...s.praised], finished: s.done,
+    utter: s.utter, fixResults: s.fixResults, wordUse: s.wordUse, topics: [...s.topics], phrases: s.phrases, stats: speechStats(s.utter) };
+}
+// Konuşma istatistikleri (rapor için): cümle sayısı, kelime sayısı, ortalama uzunluk, kelime çeşitliliği, geçmiş zaman, soru sorma
+const IRREG = /\b(went|was|were|had|did|saw|ate|drank|made|got|came|took|bought|met|left|felt|found|gave|told|thought|knew|spoke|wrote|read|ran|swam|slept|sat|stood|won|lost|paid|sent|spent|taught|understood|woke)\b/;
+export function speechStats(utter = []) {
+  const en = utter.filter(u => !u.tr).map(u => clean(u.text)).filter(Boolean);
+  const words = en.flatMap(t => t.split(" ")), uniq = new Set(words.filter(w => w.length > 2));
+  const orig = utter.filter(u => !u.tr).map(u => String(u.text || "").trim()).filter(Boolean);
+  const longest = orig.reduce((a, b) => b.split(/\s+/).length > a.split(/\s+/).length ? b : a, "");
+  return {
+    sentences: en.length, words: words.length, avg: en.length ? Math.round(words.length / en.length * 10) / 10 : 0,
+    full: en.filter(t => t.split(" ").length >= 4).length, unique: uniq.size, longest,
+    past: en.filter(t => /\b\w{2,}ed\b/.test(t) || IRREG.test(t)).length,
+    questions: utter.filter(u => /\?\s*$/.test(u.text) || /^(what|where|how|do|are|did|can|who|when|which|why|is|would)\b.*\byou\b/.test(clean(u.text))).length,
+    turkish: utter.filter(u => u.tr).length
+  };
 }
 
 /* ---------- Bugünün dersi senaryosu (programdan üretilir) ---------- */

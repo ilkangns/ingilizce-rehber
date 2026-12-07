@@ -1,15 +1,23 @@
 // Sesli öğretmen ekranı: senaryo seçimi (#ogretmen) ve konuşma (#ogretmen-<senaryo>)
 import { SCRIPTS, FREE_SCRIPT } from "./teacher/scripts.js";
-import { createSession, opening, respond, summary, lessonScript, levelOf, LEVEL_NAME } from "./teacher/engine.js";
+import { createSession, opening, respond, summary, lessonScript, levelOf, LEVEL_NAME, speechStats } from "./teacher/engine.js";
+import { mistakesScript, wordsScript, pickWords, pickMistakes } from "./teacher/personal.js";
+import * as srs from "./srs.js";
 import * as stt from "./services/stt.js";
 import * as tts from "./services/tts.js";
 import { aiEndpoint, aiCustom, setAiEndpoint, aiHealth, aiReply } from "./teacher/ai.js";
 import PATTERNS from "./data/patterns.js";
 import { lesson, VOCAB } from "./data/lessons.js";
 import { esc, sayBtns, ICON, toast, fmtDate } from "./ui.js";
-import { state, save, programDay, today } from "./store.js";
+import { state, save, flushNow, programDay, today } from "./store.js";
 
 const doneCount = () => Object.keys(state().done).length;
+// Öğretmen ses tercihleri (bu cihazda): konuşma hızı ve otomatik dinleme
+const PREF_KEY = "ing90.teacher";
+const RATE = { slow: 0.8, normal: 1, fast: 1.15 };
+function prefs() { try { const p = JSON.parse(localStorage.getItem(PREF_KEY) || "{}"); return { speed: RATE[p.speed] ? p.speed : "normal", auto: !!p.auto }; } catch (e) { return { speed: "normal", auto: false }; } }
+function setPrefs(p) { try { localStorage.setItem(PREF_KEY, JSON.stringify({ ...prefs(), ...p })); } catch (e) {} }
+const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
 const level = () => levelOf(doneCount());
 const MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0014 0M12 18v3" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>';
 const STOPI = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>';
@@ -17,6 +25,8 @@ const STOPI = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" wid
 const FREE = FREE_SCRIPT;
 function scriptFor(id) {
   if (id === "serbest") return FREE_SCRIPT;
+  if (id === "hatalar") return mistakesScript(state().mistakes || []);
+  if (id === "kelimelerim") { const S = state(); return wordsScript(pickWords({ srs: S.srs, done: S.done, vocab: VOCAB, today: today(), day: programDay() })); }
   if (id === "ders") { const d = programDay(); return lessonScript(d, lesson(d), VOCAB.filter(w => w.d === d)); }
   return SCRIPTS.find(s => s.id === id) || null;
 }
@@ -50,10 +60,12 @@ export function teacherHome() {
  <p class="tnote info" id="tPerm" hidden></p>
  <div class="tscen">
   <a class="tcard feat" href="#ogretmen-ders"><span class="tc-k">Programdan</span><b>Bugünün dersi · Gün ${d}</b><small>${esc(L.t)}. Günün kelimeleriyle cümle kur, ifadeleri tekrar et.</small></a>
-  <a class="tcard" href="#ogretmen-serbest"><span class="tc-k">Sohbet arkadaşın</span><b>Serbest sohbet</b><small>Konu seç (iş, yemek, hobiler, seyahat, aile, filmler), istediğin an "let's talk about…" diyerek değiştir.</small></a>
+  ${(() => { const nm = pickMistakes(state().mistakes || []).length, open = (state().mistakes || []).filter(m => !m.fixed).length; return `<a class="tcard pers" href="#ogretmen-hatalar"><span class="tc-k">Sana özel</span><b>Hatalarımı çalış</b><small>${nm ? `Önceki konuşmalarda düzeltilen ${nm} farklı hatayı doğru söyle${open ? ` · ${open} hata henüz çalışılmadı` : ""}.` : "Henüz kayıtlı hatan yok. Öğretmenle konuştukça düzeltilen cümlelerin burada toplanır."}</small></a>`; })()}
+  <a class="tcard pers" href="#ogretmen-kelimelerim"><span class="tc-k">Sana özel</span><b>Kelimelerimle konuş</b><small>Tekrar listendeki ve bitirdiğin derslerdeki kelimelerle sana özel sorular. Kullandığın kelimeler tekrar listende ilerler.</small></a>
+  <a class="tcard" href="#ogretmen-serbest"><span class="tc-k">Sohbet arkadaşın</span><b>Serbest sohbet</b><small>10 konu: iş, yemek, hobiler, seyahat, aile, filmler, spor, teknoloji, şehrin, planların. "Let's talk about…" ile değiştir, "you choose" de, öğretmen seçsin.</small></a>
   ${SCRIPTS.map(s => `<a class="tcard" href="#ogretmen-${s.id}"><span class="tc-k">${esc(s.role)}</span><b>${esc(s.t)}</b><small>${esc(s.d)}</small></a>`).join("")}
  </div>
- ${hist.length ? `<h2 class="mt">Son pratiklerin</h2><ul class="thist">${hist.map(h => { const s = h.ref === "ders" ? { t: "Bugünün dersi" } : h.ref === "serbest" ? FREE : SCRIPTS.find(x => x.id === h.ref) || { t: h.ref }; return `<li><b>${esc(s.t)}</b><span>${h.at ? fmtDate(h.at.slice(0, 10)) : ""} · ${h.mode === "ai" ? `yapay zekâ · ${h.answered || 0} cevap` : `${h.answered || 0}/${h.turns || 0} soru`} · ${h.corrections ? `${h.corrections} düzeltme` : "düzeltme yok"}</span></li>`; }).join("")}</ul>` : ""}
+ ${hist.length ? `<h2 class="mt">Son pratiklerin</h2><ul class="thist">${hist.map(h => { const s = h.ref === "ders" ? { t: "Bugünün dersi" } : h.ref === "serbest" ? FREE : h.ref === "hatalar" ? { t: "Hatalarımı çalış" } : h.ref === "kelimelerim" ? { t: "Kelimelerimle konuş" } : SCRIPTS.find(x => x.id === h.ref) || { t: h.ref }; return `<li><b>${esc(s.t)}</b><span>${h.at ? fmtDate(h.at.slice(0, 10)) : ""} · ${h.mode === "ai" ? `yapay zekâ · ${h.answered || 0} cevap` : `${h.answered || 0}/${h.turns || 0} soru`} · ${h.corrections ? `${h.corrections} düzeltme` : "düzeltme yok"}</span></li>`; }).join("")}</ul>` : ""}
  <div class="panel mt"><h3>Bu öğretmen nasıl çalışır?</h3>
   <ul class="tinfo">
    <li><b>Yapay zekâ değildir, kural tabanlıdır; internet ve API gerektirmez.</b> Senaryonun sorularını sorar; cevabındaki isim, şehir, meslek, yemek, gün ve saat gibi bilgileri yakalar ve kullanır. Bahsettiğin konuya (futbol, müzik, aile, iş…) göre ek soru sorar, söylediğini kendi cümlesiyle tekrarlar, "And you?" diye sorarsan kendi cevabını verir. Sık gramer hatalarını konuşmayı kesmeden düzeltir. Her cümleni gerçekten anlayamaz; beklenmedik bir cevapta örnek vererek devam eder.</li>
@@ -102,6 +114,8 @@ async function permNote(root) {
 /* ---------------- Konuşma ---------------- */
 export function teacherSession(id) {
   const script = scriptFor(id); if (!script) return teacherHome();
+  if (script.empty) return { title: `Öğretmen · ${script.t}`, html: `<section class="band"><div class="wrap"><nav class="crumbs"><a href="#ogretmen">Sesli öğretmen</a> › ${esc(script.t)}</nav>
+   <div class="state-box"><div><h1 class="state-t">${esc(script.t)}</h1><p>${id === "hatalar" ? "Henüz çalışılacak hatan yok. Öğretmenle bir senaryo konuştuğunda düzeltilen cümlelerin kaydedilir ve burada tekrar çalışılır." : "Henüz kelimen yok. Bir ders bitirdiğinde ya da Kelimeler sekmesinden tekrar listene kelime eklediğinde burada onlarla konuşabilirsin."}</p><div class="btns"><a class="btn fill" href="#ogretmen-tanisma">Tanışma senaryosuyla başla</a><a class="btn" href="#ogretmen">Bütün senaryolar</a></div></div></div></div></section>` };
   const ctx = contextFor(script), lv = ctx.level;
   const useful = ctx.cats.flatMap(c => c.items.filter(i => i[4] !== "k").slice(0, 4));
   return { title: `Öğretmen · ${script.t}`, html: `
@@ -115,6 +129,11 @@ export function teacherSession(id) {
    <label class="chk"><input type="checkbox" id="tTr" ${lv === 1 ? "checked" : ""}> Türkçeyi göster</label>
   </div>
   ${aiEndpoint() ? `<p class="tmode"><span class="pill" id="tMode">Yapay zekâ öğretmen (başlayınca bağlanır)</span></p>` : `<p class="tmode" hidden><span class="pill" id="tMode">Kural tabanlı öğretmen</span></p>`}
+  <div class="taud" role="group" aria-label="Ses ayarları">
+   <span class="taud-l">Öğretmenin hızı</span>
+   <div class="seg" id="tSpeed">${[["slow", "Yavaş"], ["normal", "Normal"], ["fast", "Hızlı"]].map(([k, l]) => `<button type="button" data-speed="${k}" class="${prefs().speed === k ? "on" : ""}">${l}</button>`).join("")}</div>
+   ${stt.sttSupported() ? `<label class="chk"><input type="checkbox" id="tAuto" ${prefs().auto ? "checked" : ""}> Öğretmen bitince otomatik dinle</label>` : ""}
+  </div>
   ${supportNotes().map(noteBox).join("")}
   ${stt.sttSupported() ? `<p class="note tpriv">Ses kaydın saklanmaz. Konuşman yazıya çevrilmek için tarayıcının konuşma tanıma hizmetine gider.</p>` : ""}
   <div class="tnote warn" id="tErr" hidden><p id="tErrMsg"></p><div class="btns" id="tErrAct" hidden><button class="mini-btn" id="tRetry" type="button">Tekrar dene</button><button class="mini-btn" id="tToRule" type="button">Kural tabanlı öğretmenle devam et</button></div></div>
@@ -144,13 +163,17 @@ export function teacherSession(id) {
 </div></section>`, mount(root) {
     const $ = s => root.querySelector(s);
     const log = $("#tLog"), status = $("#tStatus"), live = $("#tLive"), tch = $("#tch"), err = $("#tErr");
-    let sess = null, last = null, startedAt = 0, listening = null, saved = false, alive = true;
+    let sess = null, last = null, startedAt = 0, listening = null, saved = false, alive = true, gradedWords = [];
     // Yapay zekâ modu: konuşma geçmişi Worker'a gönderilir; hata olursa kural tabanlı moda geçilebilir
     let mode = "rule", ai = null, pending = null;
     const aiCtx = () => {
       const d = programDay(), today = VOCAB.filter(w => w.d === d).map(w => w.en);
       return { words: [...new Set([...(script.id === "ders" ? today : []), ...ctx.knownWords])].slice(0, 30), phrases: ctx.patterns.slice(0, 10).map(p => p[0]), lesson: script.id === "ders" ? lesson(d).t : "" };
     };
+    // Konuşma sırasında ekran kararmasın (destekleyen tarayıcılarda)
+    let lock = null;
+    const wake = async () => { try { if (!lock && navigator.wakeLock && document.visibilityState === "visible") { lock = await navigator.wakeLock.request("screen"); lock.addEventListener?.("release", () => { lock = null; }); } } catch (e) { lock = null; } };
+    const unwake = () => { try { lock && lock.release(); } catch (e) {} lock = null; };
     const setMode = (m, label) => { mode = m; const el = $("#tMode"); if (el) { el.textContent = label; el.className = "pill " + (m === "ai" ? "ok" : ""); } };
     const setState = (st, msg) => { if (!alive) return; tch.dataset.st = st; status.textContent = msg; const m = $("#tMic"); if (m) { m.classList.toggle("on", st === "listening"); m.innerHTML = st === "listening" ? `${STOPI}<span>Dur</span>` : `${MIC}<span>Konuş</span>`; m.disabled = st === "speaking" && false; } };
     const idleMsg = () => stt.sttSupported() ? "Sıra sende: mikrofona dokun ve cevap ver ya da yaz." : "Sıra sende: cevabını aşağıya yaz.";
@@ -173,8 +196,14 @@ export function teacherSession(id) {
     async function speakReply(r) {
       last = r;
       if (!tts.ttsSupported()) return;
-      setState("speaking", "Öğretmen konuşuyor…");
-      await tts.say(r.en, { slow: !!r.slow });
+      setState("speaking", stt.sttSupported() ? "Öğretmen konuşuyor… Sözünü kesmek için mikrofona dokun." : "Öğretmen konuşuyor…");
+      await tts.say(r.en, { slow: !!r.slow, rate: RATE[prefs().speed] });
+    }
+    // Öğretmen bitince otomatik dinleme (ayar açıksa); iOS gibi izin vermeyen tarayıcılarda dokunmaya döner
+    function afterSpeak() {
+      if (!alive || !sess || sess.done) return;
+      setState("idle", idleMsg());
+      if (prefs().auto && stt.sttSupported() && !listening) setTimeout(() => { if (alive && tch.dataset.st === "idle") startListening(true); }, 250);
     }
     // Yapay zekâdan bir sonraki cevap (öğrencinin mesajı ai.msgs'e eklenmiş olmalı)
     async function aiTurn() {
@@ -199,44 +228,47 @@ export function teacherSession(id) {
       tBubble(r);
       await speakReply(r);
       if (!alive) return;
-      if (r.done) finish(); else setState("idle", idleMsg());
+      if (r.done) finish(); else afterSpeak();
     }
-    function startListening() {
-      if (listening) { listening.stop(); return; }
-      tts.stop(); showErr("");
+    function startListening(auto) {
+      if (listening) { listening.stop(); buzz(15); return; }
+      tts.stop(); showErr(""); buzz(25); wake();
       setState("listening", "Mikrofon açılıyor… Tarayıcı izin isterse \"İzin ver\"i seç.");
       listening = stt.listen({
         onStart: () => setState("listening", "Dinliyorum… Konuşman bitince kendiliğinden durur."),
         onInterim: t => { live.hidden = false; live.textContent = t; },
         onResult: ({ text, alts }) => { listening = null; handle(text, alts); },
-        onError: e => { listening = null; live.hidden = true; showErr(e.message); setState("error", e.kind === "permission" ? "Mikrofon izni yok. Cevabını yazabilirsin." : "Seni duyamadım. Tekrar dene ya da yaz."); },
+        onError: e => { listening = null; live.hidden = true; if (auto && e.kind === "no-speech") { setState("idle", "Seni duymadım. Hazır olunca mikrofona dokun."); return; } showErr(e.message); setState("error", e.kind === "permission" ? "Mikrofon izni yok. Cevabını yazabilirsin." : "Seni duyamadım. Tekrar dene ya da yaz."); },
         onEnd: () => { listening = null; if (tch.dataset.st === "listening") setState("idle", idleMsg()); }
       });
     }
-    const sumOf = () => mode === "ai" ? { turns: ai.answered, answered: ai.answered, corrections: ai.corrections, pron: [], usedWords: [], finished: ai.done } : summary(sess);
+    const sumOf = () => mode === "ai" ? (() => { const utter = ai.msgs.filter((m, i) => m.role === "user" && i > 0).map(m => ({ text: m.content, tr: /[çğışöü]/i.test(m.content) })); return { turns: ai.answered, answered: ai.answered, corrections: ai.corrections, pron: [], usedWords: [], finished: ai.done, utter, fixResults: [], wordUse: [], topics: [], phrases: [], stats: speechStats(utter) }; })() : summary(sess);
     function persist() {
       if (saved || !sess || !sumOf().answered) return; saved = true;
       const S = state(), sm = sumOf(), at = new Date().toISOString();
       const nextId = arr => arr.reduce((m, x) => Math.max(m, Number.isInteger(x.id) ? x.id : 0), 0) + 1;
-      S.history.push({ id: nextId(S.history), type: "teacher", mode, ref: script.id, at, durationSec: Math.round((Date.now() - startedAt) / 1000), turns: sm.turns, answered: sm.answered, corrections: sm.corrections.length, pron: sm.pron.length, finished: sm.finished });
+      const st = sm.stats || {};
+      S.history.push({ id: nextId(S.history), type: "teacher", mode, ref: script.id, at, durationSec: Math.round((Date.now() - startedAt) / 1000), turns: sm.turns, answered: sm.answered, corrections: sm.corrections.length, pron: sm.pron.length, finished: sm.finished, sentences: st.sentences || 0, words: st.words || 0, avg: st.avg || 0, unique: st.unique || 0 });
+      // Hatalarımı çalış: doğru söylenen hataları "çalışıldı" olarak işaretle
+      (sm.fixResults || []).filter(f => f.ok).forEach(f => { (S.mistakes || []).filter(m => m.ruleId === f.m.ruleId).forEach(m => { m.fixed = true; m.fixedAt = at; }); });
+      // Kelimelerimle konuş: doğru kullanılan ve tekrar zamanı gelen kelimeler tekrar listesinde ilerler
+      gradedWords = (sm.wordUse || []).filter(u => u.used && S.srs[u.w.id] && S.srs[u.w.id].due <= today()).map(u => { srs.grade(u.w.id, true); return u.w.en; });
       sm.corrections.forEach(c => S.mistakes.push({ id: nextId(S.mistakes), ruleId: c.why.slice(0, 80), text: String(c.said).slice(0, 300), found: c.found, corrected: c.fix, src: "teacher", at }));
       if (S.mistakes.length > 300) S.mistakes.splice(0, S.mistakes.length - 300);
       save();
+      // Pratik sonu önemli veri: gecikmeli kaydı beklemeden hemen diske yaz (sayfa hemen kapatılsa da kaybolmasın)
+      try { flushNow && flushNow(); } catch (e) {}
     }
     function finish() {
       if (!sess) return;
       listening && listening.abort(); listening = null; stt.stopListening(); tts.stop();
       persist();
-      const sm = sumOf(), mins = Math.max(1, Math.round((Date.now() - startedAt) / 60000));
-      $("#tAct").hidden = true; $("#tStart").hidden = true; root.querySelector(".tpriv")?.remove();
+      const sm = sumOf(), mins = Math.max(1, Math.round((Date.now() - startedAt) / 60000)), st = sm.stats || {};
+      $("#tAct").hidden = true; $("#tStart").hidden = true; root.querySelector(".tpriv")?.remove(); unwake();
       const box = $("#tSum"); box.hidden = false;
-      box.innerHTML = `<div class="panel tsum"><h2>Pratik özeti</h2>
-       <p>${mode === "ai" ? `Yapay zekâ öğretmenle ${sm.answered} kez konuştun` : `${sm.answered}/${sm.turns} soruyu cevapladın`} · yaklaşık ${mins} dakika${sm.finished || mode === "ai" ? "" : " · konuşmayı erken bitirdin"}.</p>
-       ${sm.corrections.length ? `<h3>Düzeltmeler</h3><ul>${sm.corrections.map(c => `<li><span class="found">“${esc(c.said)}”</span> ${esc(c.why)} <span class="fix">${esc(c.fix)}</span></li>`).join("")}</ul>` : `<p class="sc-ok">${mode === "ai" ? "Öğretmen bu konuşmada düzeltme gerektiren bir hata işaretlemedi." : "Bu konuşmada sık yapılan gramer hatalarından hiçbirini bulmadım."}</p>`}
-       ${sm.pron.length ? `<h3>Telaffuzda dikkat edeceklerin</h3><ul>${sm.pron.map(p => `<li>${esc(p.tip)}</li>`).join("")}</ul>` : ""}
-       ${sm.usedWords.length ? `<p>Derslerden kullandığın kelimeler: <b>${sm.usedWords.map(esc).join(", ")}</b></p>` : ""}
-       <p class="note">Bu pratik ilerleme kaydına eklendi. Düzeltmeler bu cihazda saklanır.</p>
-       <div class="btns"><a class="btn fill" href="#ogretmen-${esc(script.id)}" id="tRestart">Yeniden başla</a><a class="btn" href="#ogretmen">Başka senaryo</a></div></div>`;
+      box.innerHTML = reportHtml({ sm, st, mins, mode, script, graded: gradedWords });
+      box.querySelectorAll("[data-addk]").forEach(b => b.onclick = () => { const [en, ok] = [b.dataset.addk, b.dataset.ok || ""]; srs.add("T:" + en.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60), en, "", ok, `Öğretmen · ${script.t}`.slice(0, 120)); b.textContent = "Tekrar listesinde"; b.disabled = true; toast(`"${en}" tekrar listene eklendi.`); });
+      box.scrollIntoView({ block: "start", behavior: "smooth" });
       setState("done", "Konuşma bitti.");
       $("#tRestart").onclick = e => { e.preventDefault(); location.hash = "#ogretmen"; setTimeout(() => location.hash = "#ogretmen-" + script.id, 0); };
     }
@@ -260,20 +292,64 @@ export function teacherSession(id) {
         catch (e) { if (!alive) return; r = startRule(`Yapay zekâ öğretmene bağlanılamadı: ${e.message} Kural tabanlı öğretmenle devam ediliyor.`); }
       } else r = startRule();
       if (!alive) return;
+      wake();
       tBubble(r);
       await speakReply(r);
-      if (alive && !sess.done) setState("idle", idleMsg());
+      afterSpeak();
       $("#tMic")?.focus();
     };
     $("#tRetry").onclick = () => { if (!pending) return; const p = pending; pending = null; handle(p.text, p.alts, p.label); };
     $("#tToRule").onclick = async () => { pending = null; showErr(""); const r = startRule(); tBubble(r); await speakReply(r); if (alive) setState("idle", idleMsg()); };
-    $("#tMic") && ($("#tMic").onclick = startListening);
+    $("#tMic") && ($("#tMic").onclick = () => startListening(false));
     $("#tHelp").onclick = () => handle("I don't understand", [], "Anlamadım");
     $("#tAgain").onclick = () => last && speakReply(last).then(() => alive && tch.dataset.st === "speaking" && setState("idle", idleMsg()));
-    $("#tSlow").onclick = () => last && (setState("speaking", "Öğretmen yavaş konuşuyor…"), tts.say(last.en, { slow: true }).then(() => alive && setState("idle", idleMsg())));
+    $("#tSlow").onclick = () => last && (setState("speaking", "Öğretmen yavaş konuşuyor…"), tts.say(last.en, { slow: true, rate: RATE[prefs().speed] }).then(() => alive && setState("idle", idleMsg())));
     $("#tEnd").onclick = finish;
     $("#tType").onsubmit = e => { e.preventDefault(); const v = e.target.elements.a.value.trim(); if (!v) return; e.target.elements.a.value = ""; listening && listening.abort(); handle(v); };
-    // Sayfadan çıkınca: mikrofonu ve sesi kapat, yarım kalan pratiği kaydet
-    return () => { alive = false; listening && listening.abort(); stt.stopListening(); tts.stop(); persist(); };
+    // Hız ve otomatik dinleme ayarı
+    root.querySelectorAll("[data-speed]").forEach(b => b.onclick = () => { setPrefs({ speed: b.dataset.speed }); root.querySelectorAll("[data-speed]").forEach(x => x.classList.toggle("on", x === b)); if (last) speakReply(last).then(afterSpeak); });
+    $("#tAuto") && ($("#tAuto").onchange = e => setPrefs({ auto: e.target.checked }));
+    // Sayfadan çıkınca: mikrofonu ve sesi kapat, ekran kilidini bırak, yarım kalan pratiği kaydet
+    return () => { alive = false; listening && listening.abort(); stt.stopListening(); tts.stop(); unwake(); persist(); };
   }};
+}
+
+/* ---------------- Konuşma sonu öğrenme raporu ---------------- */
+function reportHtml({ sm, st, mins, mode, script, graded }) {
+  const good = [], next = [];
+  if (st.sentences >= 2 && st.full >= Math.ceil(st.sentences / 2)) good.push(`Cevaplarının çoğu tam cümleydi (${st.full}/${st.sentences} cümle en az 4 kelime).`);
+  if (st.past) good.push(`Geçmiş zaman kullandın (${st.past} cümlede).`);
+  if (st.questions) good.push(`Öğretmene ${st.questions} kez soru sordun; sohbeti karşılıklı yürüttün.`);
+  if (st.sentences >= 3 && !sm.corrections.length) good.push(mode === "ai" ? "Öğretmen düzeltme gerektiren bir hata işaretlemedi." : "Sık yapılan gramer hatalarından hiçbirini yapmadın.");
+  if (st.sentences >= 3 && !st.turkish) good.push("Bütün cevaplarını İngilizce verdin.");
+  if (sm.usedWords.length) good.push(`Derslerden kelime kullandın: ${sm.usedWords.join(", ")}.`);
+  const fixedN = (sm.fixResults || []).filter(f => f.ok).length;
+  if (fixedN) good.push(`${fixedN} eski hatanı bu sefer doğru söyledin.`);
+  const silent = !sm.answered && !(st.sentences || 0);
+  if (!good.length && !silent) good.push("Kısa da olsa konuştun. Her pratik bir adım; bir dahaki sefere biraz daha uzun cevap vermeyi dene.");
+  if (st.sentences >= 2 && st.avg < 4) next.push(`Cevapların ortalama ${st.avg} kelime. Bir bilgi ekleyerek uzat: "…, because …" ya da "… and …".`);
+  if (sm.corrections.length) next.push(`Bu konuşmada ${sm.corrections.length} düzeltme var. "Hatalarımı çalış" ile bunları tekrar söyle.`);
+  if (sm.pron.length) next.push("Telaffuz notlarındaki kelimeleri önce yavaş dinle, sonra tek tek tekrar et.");
+  if (st.sentences >= 3 && !st.past) next.push('Geçmiş zamanı dene: "Yesterday I …", "Last weekend I …".');
+  if (st.turkish) next.push("Bazı cevapların Türkçeydi. Kısa da olsa İngilizce söylemeyi dene; anlamazsan \"Anlamadım\" düğmesi var.");
+  if (silent) next.push("Bir dahaki sefere mikrofona dokunup ya da yazarak en az birkaç soruya cevap ver; rapor senin cevaplarına göre hazırlanır.");
+  if (!next.length) next.push("Farklı bir senaryo dene ya da aynı senaryoda daha uzun cevaplar ver.");
+  // Kurallara göre gruplanmış düzeltmeler
+  const groups = new Map(); sm.corrections.forEach(c => { const g = groups.get(c.why) || { why: c.why, fix: c.fix, items: [] }; g.items.push(c.said); groups.set(c.why, g); });
+  const prev = (state().history || []).filter(h => h.type === "teacher" && h.ref === script.id && h.sentences).slice(-2, -1)[0];
+  const tile = (v, l) => `<div class="rt"><b>${v}</b><span>${l}</span></div>`;
+  return `<div class="panel tsum" tabindex="-1"><h2>Öğrenme raporu</h2>
+   <p class="note">${esc(script.t)} · ${mode === "ai" ? "yapay zekâ öğretmen" : "kural tabanlı öğretmen"} · ${fmtDate(today())}${sm.finished ? "" : " · konuşmayı erken bitirdin"}</p>
+   <div class="rstats">${tile(`${mins} dk`, "Süre")}${tile(st.sentences || 0, "İngilizce cevap")}${tile(st.words || 0, "Kelime")}${tile(st.avg || 0, "Ortalama cümle uzunluğu")}${tile(st.unique || 0, "Farklı kelime")}${tile(sm.corrections.length, "Düzeltme")}</div>
+   ${prev ? `<p class="note">Önceki ${esc(script.t)} pratiğinde ortalama cümle uzunluğun ${prev.avg}, bugün ${st.avg || 0} kelime${(st.avg || 0) > prev.avg ? ". Gelişme var!" : "."}</p>` : ""}
+   ${st.longest && st.longest.split(" ").length >= 5 ? `<p>En uzun cümlen: <i>“${esc(st.longest)}”</i></p>` : ""}
+   ${silent ? `<p class="tnote warn">Bu konuşmada hiç cevap vermeden bitirdin; değerlendirilecek bir şey yok ve konuşma ilerleme kaydına eklenmedi.</p>` : `<h3>İyi gidenler</h3><ul class="rgood">${good.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`}
+   ${groups.size ? `<h3>Düzeltmeler</h3><ul>${[...groups.values()].map(g => `<li><b>${esc(g.why)}</b>${g.items.length > 1 ? ` <span class="pill">${g.items.length} kez</span>` : ""}<br>${g.items.map(x => `<span class="found">“${esc(x)}”</span>`).join(" · ")}<span class="fix">${esc(g.fix)}</span></li>`).join("")}</ul>` : ""}
+   ${sm.pron.length ? `<h3>Telaffuz notları</h3><ul>${sm.pron.map(p => `<li>${esc(p.tip)}${p.word && !p.word.includes(" ") ? ` <button class="mini-btn" data-say="${esc(p.word)}" data-slow="1">${ICON.slow}<span>${esc(p.word)}</span></button>` : ""}</li>`).join("")}</ul><p class="note">Telaffuz notları puan değildir; tarayıcının duyduğu kelimelerle beklenen cümlenin karşılaştırmasıdır.</p>` : ""}
+   ${(sm.fixResults || []).length ? `<h3>Hata çalışması</h3><ul>${sm.fixResults.map(f => `<li>${f.ok ? "✓" : "○"} <span class="found">“${esc(f.m.text)}”</span> → ${f.ok ? `<span class="fix">“${esc(f.said)}” (doğru)</span>` : `<span>henüz değil, tekrar çalış</span>`}</li>`).join("")}</ul>` : ""}
+   ${(script.words || []).length && (sm.wordUse || []).length + (sm.utter || []).length ? `<h3>Kelimeler</h3><ul>${script.words.map(w => { const used = (sm.wordUse || []).some(u => u.used && u.w.id === w.id); return `<li>${used ? "✓" : "○"} <b>${esc(w.en)}</b> · ${esc(w.tr)}${used ? "" : " (bu konuşmada kullanılmadı)"}</li>`; }).join("")}</ul>${graded.length ? `<p class="sc-ok">Tekrar zamanı gelen ${graded.length} kelime (${esc(graded.join(", "))}) doğru kullandığın için tekrar listende bir basamak ilerledi.</p>` : ""}` : ""}
+   ${(sm.phrases || []).length ? `<h3>Çalıştığın kalıplar</h3><ul>${sm.phrases.map(p => `<li>${esc(p.en)} <button class="mini-btn" data-addk="${esc(p.en)}" data-ok="${esc(p.ok || "")}">+ Tekrar</button></li>`).join("")}</ul>` : ""}
+   <h3>Sıradaki adım</h3><ul>${next.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+   ${silent ? "" : `<p class="note">Bu pratik ilerleme kaydına eklendi; düzeltmeler bu cihazda saklanır.</p>`}
+   <div class="btns">${sm.corrections.length || (state().mistakes || []).some(m => !m.fixed) ? `<a class="btn fill" href="#ogretmen-hatalar">Hatalarımı çalış</a>` : ""}<a class="btn ${sm.corrections.length ? "" : "fill"}" href="#ogretmen-${esc(script.id)}" id="tRestart">Yeniden başla</a><a class="btn" href="#ogretmen-kelimelerim">Kelimelerimle konuş</a><a class="btn" href="#ogretmen">Başka senaryo</a></div></div>`;
 }
