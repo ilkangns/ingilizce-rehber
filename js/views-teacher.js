@@ -1,5 +1,5 @@
 // Sesli öğretmen ekranı: senaryo seçimi (#ogretmen) ve konuşma (#ogretmen-<senaryo>)
-import { SCRIPTS } from "./teacher/scripts.js";
+import { SCRIPTS, FREE_SCRIPT } from "./teacher/scripts.js";
 import { createSession, opening, respond, summary, lessonScript, levelOf, LEVEL_NAME } from "./teacher/engine.js";
 import * as stt from "./services/stt.js";
 import * as tts from "./services/tts.js";
@@ -14,9 +14,9 @@ const level = () => levelOf(doneCount());
 const MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0014 0M12 18v3" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>';
 const STOPI = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>';
 
-const FREE = { id: "serbest", t: "Serbest sohbet", d: "İstediğin konuda konuş: günlük hayat, iş, hobiler, planlar", role: "Sohbet arkadaşın", pat: ["halhatir", "ilgi", "sohbet"], aiOnly: true };
+const FREE = FREE_SCRIPT;
 function scriptFor(id) {
-  if (id === "serbest") return { ...FREE, turns: SCRIPTS.find(s => s.id === "gunluk").turns };
+  if (id === "serbest") return FREE_SCRIPT;
   if (id === "ders") { const d = programDay(); return lessonScript(d, lesson(d), VOCAB.filter(w => w.d === d)); }
   return SCRIPTS.find(s => s.id === id) || null;
 }
@@ -48,29 +48,28 @@ export function teacherHome() {
   <p class="pill">Seviyen: ${LEVEL_NAME[lv]} · ${doneCount()} ders</p></div>
  ${supportNotes().map(noteBox).join("")}
  <p class="tnote info" id="tPerm" hidden></p>
- <div class="panel tai" id="tAi">
-  <div class="ph"><h3>Yapay zekâ öğretmen</h3><span class="pill" id="tAiState">${aiEndpoint() ? "Kontrol ediliyor…" : "Bağlı değil"}</span></div>
-  <p id="tAiText">${aiEndpoint() ? "Bağlantı kontrol ediliyor…" : "Şu an kural tabanlı öğretmen çalışıyor. Yapay zekâ ile serbest konuşmak için bir kez bağlantı (Cloudflare Worker) kurulması gerekiyor."}</p>
-  <details class="plain" id="tAiSet" ${aiEndpoint() ? "" : "open"}><summary>Bağlantı ayarı</summary>
-   <form class="tch-type" id="tAiForm" autocomplete="off"><input name="u" type="url" inputmode="url" placeholder="https://ogretmen.KULLANICIADI.workers.dev" value="${esc(aiEndpoint())}" aria-label="Worker adresi"><button class="btn small" type="submit">Kaydet ve test et</button></form>
-   <p class="note">Buraya yalnızca Worker adresi girilir; bu gizli bilgi değildir. API anahtarı hiçbir zaman bu siteye girilmez, yalnızca Cloudflare'de saklanır. ${aiCustom() ? `<button class="linkbtn" id="tAiDel" type="button">Bu cihazdaki adresi kaldır</button>` : ""}<br>Kurulum: <a href="https://github.com/ilkangns/ingilizce-rehber/blob/main/worker/KURULUM.md" target="_blank" rel="noopener">adım adım rehber</a></p>
-  </details>
- </div>
  <div class="tscen">
   <a class="tcard feat" href="#ogretmen-ders"><span class="tc-k">Programdan</span><b>Bugünün dersi · Gün ${d}</b><small>${esc(L.t)}. Günün kelimeleriyle cümle kur, ifadeleri tekrar et.</small></a>
-  <a class="tcard ai" href="#ogretmen-serbest"><span class="tc-k">Yapay zekâ gerekir</span><b>Serbest sohbet</b><small>Senaryo yok: istediğin konuda konuş, öğretmen seni anlayıp cevap versin.</small></a>
+  <a class="tcard" href="#ogretmen-serbest"><span class="tc-k">Sohbet arkadaşın</span><b>Serbest sohbet</b><small>Konu seç (iş, yemek, hobiler, seyahat, aile, filmler), istediğin an "let's talk about…" diyerek değiştir.</small></a>
   ${SCRIPTS.map(s => `<a class="tcard" href="#ogretmen-${s.id}"><span class="tc-k">${esc(s.role)}</span><b>${esc(s.t)}</b><small>${esc(s.d)}</small></a>`).join("")}
  </div>
  ${hist.length ? `<h2 class="mt">Son pratiklerin</h2><ul class="thist">${hist.map(h => { const s = h.ref === "ders" ? { t: "Bugünün dersi" } : h.ref === "serbest" ? FREE : SCRIPTS.find(x => x.id === h.ref) || { t: h.ref }; return `<li><b>${esc(s.t)}</b><span>${h.at ? fmtDate(h.at.slice(0, 10)) : ""} · ${h.mode === "ai" ? `yapay zekâ · ${h.answered || 0} cevap` : `${h.answered || 0}/${h.turns || 0} soru`} · ${h.corrections ? `${h.corrections} düzeltme` : "düzeltme yok"}</span></li>`; }).join("")}</ul>` : ""}
  <div class="panel mt"><h3>Bu öğretmen nasıl çalışır?</h3>
   <ul class="tinfo">
-   <li><b>İki çalışma şekli var.</b> <i>Yapay zekâ öğretmen</i> (bağlantı kuruluysa): söylediğini gerçekten anlar, İngilizce cevap verir, sorular sorar, hatalarını doğal biçimde düzeltir; Anthropic'in Claude modelini kullanır. <i>Kural tabanlı öğretmen</i> (bağlantı yoksa ya da hata olursa): senaryodaki soruları sırayla sorar, cevabındaki anahtar kelimeleri ve sık gramer hatalarını tanır; her cümleni anlayamaz.</li>
-   <li><b>Yapay zekâya ne gider?</b> Yalnızca tarayıcının yazıya çevirdiği konuşma metni, senaryo, seviyen ve öğrendiğin birkaç kelime. Ses kaydı gönderilmez. Metin, Worker üzerinden Anthropic'e iletilir.</li>
+   <li><b>Yapay zekâ değildir, kural tabanlıdır; internet ve API gerektirmez.</b> Senaryonun sorularını sorar; cevabındaki isim, şehir, meslek, yemek, gün ve saat gibi bilgileri yakalar ve kullanır. Bahsettiğin konuya (futbol, müzik, aile, iş…) göre ek soru sorar, söylediğini kendi cümlesiyle tekrarlar, "And you?" diye sorarsan kendi cevabını verir. Sık gramer hatalarını konuşmayı kesmeden düzeltir. Her cümleni gerçekten anlayamaz; beklenmedik bir cevapta örnek vererek devam eder.</li>
    <li><b>Seviyene göre konuşur.</b> Tamamladığın ders sayısına göre: başlangıçta Türkçe çeviri hep görünür; ileride yalnız istersen açılır.</li>
    <li><b>Programına bağlıdır.</b> "Bugünün dersi" günün kelimelerini ve ifadelerini kullanır; diğer senaryolar Kalıplar sekmesinden kalıp çalıştırır. Derslerde öğrendiğin bir kelimeyi kullanırsan fark eder.</li>
-   <li><b>Telaffuz puanı yok.</b> Yapay zekâ sesi duymaz, yalnızca metni görür; bu yüzden telaffuz yorumu yapmaz. Kural tabanlı öğretmen "Benden sonra tekrar et" adımında tarayıcının duyduğunu beklenen cümleyle karşılaştırır ve farklı duyulan kelimeler için somut ipucu verir. Bu bir ses ölçümü değildir; tanıma bazen doğru söyleneni de yanlış yazabilir.</li>
+   <li><b>Telaffuz puanı yok.</b> "Benden sonra tekrar et" adımında tarayıcının duyduğunu beklenen cümleyle karşılaştırır ve farklı duyulan kelimeler için somut ipucu verir. Bu bir ses ölçümü değildir; tanıma bazen doğru söyleneni de yanlış yazabilir.</li>
    <li><b>Mikrofon ve gizlilik.</b> Ses kaydın saklanmaz. Konuşman yazıya çevrilmek için tarayıcının konuşma tanıma hizmetine gider (Chrome'da Google, Edge'de Microsoft, Safari'de Apple). Öğretmenin sesi cihazında üretilir.</li>
   </ul>
+ </div>
+ <div class="panel tai mt" id="tAi">
+  <div class="ph"><h3>İsteğe bağlı: yapay zekâ bağlantısı</h3><span class="pill" id="tAiState">${aiEndpoint() ? "Kontrol ediliyor…" : "Bağlı değil"}</span></div>
+  <p id="tAiText">${aiEndpoint() ? "Bağlantı kontrol ediliyor…" : "Öğretmen şu an yapay zekâsız (kural tabanlı) çalışıyor; bunun için hiçbir kurulum gerekmez. İleride istersen bir Anthropic API anahtarı ve Cloudflare Worker ile yapay zekâ öğretmen eklenebilir."}</p>
+  <details class="plain" id="tAiSet"><summary>Bağlantı ayarı</summary>
+   <form class="tch-type" id="tAiForm" autocomplete="off"><input name="u" type="url" inputmode="url" placeholder="https://ogretmen.KULLANICIADI.workers.dev" value="${esc(aiEndpoint())}" aria-label="Worker adresi"><button class="btn small" type="submit">Kaydet ve test et</button></form>
+   <p class="note">Buraya yalnızca Worker adresi girilir; bu gizli bilgi değildir. API anahtarı hiçbir zaman bu siteye girilmez, yalnızca Cloudflare'de saklanır. ${aiCustom() ? `<button class="linkbtn" id="tAiDel" type="button">Bu cihazdaki adresi kaldır</button>` : ""}<br>Kurulum: <a href="https://github.com/ilkangns/ingilizce-rehber/blob/main/worker/KURULUM.md" target="_blank" rel="noopener">adım adım rehber</a></p>
+  </details>
  </div>
 </div></section>`, mount(root) {
     mountAi(root);
@@ -79,7 +78,7 @@ export function teacherHome() {
 }
 async function aiStatus(root) {
   const st = root.querySelector("#tAiState"), tx = root.querySelector("#tAiText"); if (!st) return;
-  if (!aiEndpoint()) { st.textContent = "Bağlı değil"; st.className = "pill"; tx.textContent = "Şu an kural tabanlı öğretmen çalışıyor. Yapay zekâ ile serbest konuşmak için bir kez bağlantı (Cloudflare Worker) kurulması gerekiyor."; return; }
+  if (!aiEndpoint()) { st.textContent = "Bağlı değil"; st.className = "pill"; tx.textContent = "Öğretmen şu an yapay zekâsız (kural tabanlı) çalışıyor; bunun için hiçbir kurulum gerekmez. İleride istersen bir Anthropic API anahtarı ve Cloudflare Worker ile yapay zekâ öğretmen eklenebilir."; return; }
   st.textContent = "Kontrol ediliyor…"; st.className = "pill";
   try {
     const h = await aiHealth(); if (!st.isConnected) return;
@@ -115,8 +114,7 @@ export function teacherSession(id) {
    <div class="tch-h"><h1>${esc(script.t)}</h1><p class="tch-status" id="tStatus" role="status">Başlamak için "Konuşmayı başlat"a dokun.</p></div>
    <label class="chk"><input type="checkbox" id="tTr" ${lv === 1 ? "checked" : ""}> Türkçeyi göster</label>
   </div>
-  <p class="tmode"><span class="pill" id="tMode">${aiEndpoint() ? "Yapay zekâ öğretmen (başlayınca bağlanır)" : script.aiOnly ? "Yapay zekâ bağlantısı yok" : "Kural tabanlı öğretmen"}</span>${aiEndpoint() ? "" : ` <a href="#ogretmen">Yapay zekâ bağlantısı</a>`}</p>
-  ${script.aiOnly && !aiEndpoint() ? `<p class="tnote warn">Serbest sohbet yapay zekâ bağlantısı gerektirir. Bağlantı kurulana kadar bu sayfada kural tabanlı "Günlük sohbet" soruları sorulur.</p>` : ""}
+  ${aiEndpoint() ? `<p class="tmode"><span class="pill" id="tMode">Yapay zekâ öğretmen (başlayınca bağlanır)</span></p>` : `<p class="tmode" hidden><span class="pill" id="tMode">Kural tabanlı öğretmen</span></p>`}
   ${supportNotes().map(noteBox).join("")}
   ${stt.sttSupported() ? `<p class="note tpriv">Ses kaydın saklanmaz. Konuşman yazıya çevrilmek için tarayıcının konuşma tanıma hizmetine gider.</p>` : ""}
   <div class="tnote warn" id="tErr" hidden><p id="tErrMsg"></p><div class="btns" id="tErrAct" hidden><button class="mini-btn" id="tRetry" type="button">Tekrar dene</button><button class="mini-btn" id="tToRule" type="button">Kural tabanlı öğretmenle devam et</button></div></div>
@@ -246,7 +244,7 @@ export function teacherSession(id) {
     $("#tTr").onchange = () => root.querySelectorAll(".tm.t .tr").forEach(p => p.classList.toggle("hid", !trOn()));
     function startRule(note) {
       setMode("rule", "Kural tabanlı öğretmen");
-      sess = createSession(script.aiOnly ? SCRIPTS.find(s => s.id === "gunluk") : script, ctx);
+      sess = createSession(script, ctx);
       if (note) showErr(note);
       return opening(sess);
     }

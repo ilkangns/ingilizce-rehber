@@ -95,7 +95,8 @@ const RULES = [
   [`\\b(i|we|they|you) (is)\\b`, "I/we/they/you ile is kullanılmaz.", "\"They is\" değil \"They are\"; \"I is\" değil \"I am\"."],
   [`\\bi (are|is)\\b`, "I ile am kullanılır.", "\"I are\" değil \"I am\"."],
   [`\\b(enjoy|finish|mind|avoid|keep) to \\w+`, "Bu fiillerden sonra -ing gelir.", "\"enjoy to cook\" değil \"enjoy cooking\"."],
-  [`\\b(would you mind|how about|thanks for|good at|interested in) (\\w+)(?<!ing)\\b`, "Bu kalıplardan sonra fiil -ing alır.", "\"How about go\" değil \"How about going\"."],
+  // Yalnızca arkasından yalın fiil gelince: "How about seven?", "good at English" doğru cümlelerdir
+  [`\\b(would you mind|how about|thanks for|good at|interested in) (go|come|eat|drink|watch|play|meet|have|take|make|do|see|visit|try|get|buy|walk|swim|read|cook|call|stay|start|learn|work|study|travel|help|talk|listen|dance|sing|run|sleep|write|open|close|wait|use|join|send|bring|leave|speak|teach|fix|drive|ride|draw|paint|clean|wash|order|pay|book|rest)\\b`, "Bu kalıplardan sonra fiil -ing alır.", "\"How about go\" değil \"How about going\"."],
   [`\\b(i|you|we|they|he|she) (have|has) (went|saw|did|ate|took|wrote|came|gave|knew)\\b`, "have/has'ten sonra fiilin 3. hali (V3) gelir.", "\"I have went\" değil \"I have gone\"; \"have saw\" değil \"have seen\"."],
   [`\\bmusts?\\b to\\b|\\bmust to\\b`, "must'tan sonra to gelmez.", "\"must to go\" değil \"must go\"."],
   [`\\b(do|does|did) you can\\b`, "can ile do kullanılmaz.", "\"Do you can…?\" değil \"Can you…?\"."],

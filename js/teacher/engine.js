@@ -4,9 +4,11 @@
 // "anlamadım", "tekrar", "yavaş", Türkçe cevap gibi durumları tanır; sık gramer hatalarını konuşmayı kesmeden düzeltir;
 // "benden sonra tekrar et" adımında söyleneni beklenen cümleyle karşılaştırır. Cevabın anlamını gerçekten anlayamaz.
 import { grammarCheck, compare, hint } from "../speakcheck.js";
+import { clean } from "./textutil.js";
+import { answerBack, onlyQuestion, topicOf, followTurn, reflect, freeTopic, topicTurns, chooseTurn, moreTurn, FREE_TOPICS, FREE_LIST, SWITCH } from "./talk.js";
+export { clean };
 
 /* ---------- Yardımcılar ---------- */
-export const clean = s => String(s || "").toLowerCase().replace(/[’`]/g, "'").replace(/[.,!?;:"“”()]/g, " ").replace(/\s+/g, " ").trim();
 const wordsOf = s => clean(s).split(" ").filter(Boolean);
 const cap = s => s.replace(/(^|\s)\p{L}/gu, m => m.toUpperCase());
 const pick = (arr, k) => arr[((k % arr.length) + arr.length) % arr.length];
@@ -51,6 +53,11 @@ export function extract(slot, said, scen = {}) {
     if (/\bjust me\b|\balone\b|\bonly me\b/.test(t)) return "1";
     return null;
   }
+  if (slot === "when") {
+    const m = t.match(/\b(today|tomorrow|tonight|this (?:morning|afternoon|evening|weekend)|next week|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|monday|tuesday|wednesday|thursday|friday|saturday|sunday|at \d{1,2}(?::\d{2})?(?: ?[ap]m| o'clock)?|(?:at )?(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?: thirty)?(?: o'clock| ?[ap]m)|\d{1,2}(?::\d{2})? ?(?:[ap]m|o'clock)|(?:in the )?(?:morning|afternoon|evening))\b/);
+    return m ? m[1] : null;
+  }
+  if (slot === "symptom") { const m = t.match(/\b(headache|fever|cough|sore throat|stomach ache|stomachache|toothache|back pain|cold|flu|tired|dizzy|pain)\b/); return m ? m[1] : null; }
   if (slot === "drink") { const m = (scen.drinks || []).find(d => new RegExp(`\\b${d}\\b`).test(t)); return m || null; }
   if (slot === "food") { const m = (scen.menu || []).find(d => new RegExp(`\\b${d}\\b`).test(t)) || (t.match(MEAL_WORDS) || [])[1]; return m || null; }
   if (slot === "item") { const m = (scen.items || []).find(d => new RegExp(`\\b${d.replace("-", "[- ]?")}\\b`).test(t)); return m || null; }
@@ -75,7 +82,7 @@ export const looksTurkish = said => TR_CHARS.test(said) && TR_WORDS.test(clean(s
 export function createSession(script, ctx = {}) {
   const level = ctx.level || 1;
   const turns = buildTurns(script, ctx).filter(t => !t.lvl || t.lvl <= level);
-  return { script, ctx, level, turns, i: 0, tries: 0, help: 0, slots: {}, log: [], corrections: [], pron: [], praised: new Set(), answered: 0, done: false };
+  return { script, ctx, level, turns, i: 0, tries: 0, help: 0, slots: {}, log: [], corrections: [], pron: [], praised: new Set(), answered: 0, done: false, fu: 0, usedTopics: new Set(), topics: new Set() };
 }
 function buildTurns(script, ctx) {
   const pats = (ctx.patterns || []).filter(p => p[0].split(" ").length <= 8 && !/[\/…]/.test(p[0]));
@@ -91,7 +98,7 @@ const cur = s => s.turns[s.i];
 function ask(t) { return { en: t.q, tr: t.tr, expect: t.repeat || null, example: t.ex || null, help: t.help || null }; }
 
 export function opening(s) {
-  const t = cur(s), role = s.script.role ? ` I'm your ${s.script.role === "Garson" ? "waiter" : s.script.role === "Satış görevlisi" ? "shop assistant" : s.script.role === "Otel resepsiyonisti" ? "receptionist" : s.script.role === "İş arkadaşın" ? "colleague" : "friend"} today.` : "";
+  const t = cur(s), role = s.script.roleEn ? ` I'm your ${s.script.roleEn} today.` : "";
   const intro = s.script.id === "ders" ? "" : `Let's practice!${role} `;
   const r = { ...ask(t), en: intro + t.q, tr: (s.script.id === "ders" ? "" : "Hadi pratik yapalım! ") + t.tr, kind: "ask" };
   s.log.push({ who: "t", ...r });
@@ -121,6 +128,30 @@ export function respond(s, said, alts = []) {
   if (!t.repeat && META.dunno.test(text) && text.split(" ").length <= 6) {
     s.tries++;
     if (s.tries < 2) return out({ en: `No problem! You can say: "${t.ex}". Now you try.`, tr: `Sorun değil! Şöyle diyebilirsin: "${t.ex}". Şimdi sen dene.`, note: t.help, kind: "model", example: t.ex });
+  }
+
+  // Öğrenci öğretmene soru sorduysa ("And you?", "Where are you from?") önce öğretmen kendi cevabını verir
+  const meAns = t.repeat ? null : answerBack(s, said, t.q);
+  if (meAns && onlyQuestion(said)) return out({ en: `${meAns} ${t.choose || t.more ? t.q : "And you? " + t.q}`, tr: t.tr, kind: "back", example: t.ex });
+
+  // Serbest sohbet: konu seçimi, konu değiştirme, başka konu ister misin
+  if (s.script.free && !t.repeat) {
+    const k = freeTopic(said);
+    if (t.choose || (SWITCH.test(clean(said)) && k)) {
+      let key = k;
+      if (!key && s.tries < 1) { s.tries++; return out({ en: `Please choose one topic: ${FREE_LIST}.`, tr: "Lütfen bir konu seç: iş, yemek, hobiler, seyahat, aile ya da filmler.", note: "Örneğin: \"Let's talk about food.\"", kind: "full", example: "Let's talk about food." }); }
+      key = key || "hobbies"; s.topics.add(key); s.answered++;
+      s.turns.splice(s.i + 1, Infinity, ...topicTurns(key), moreTurn());
+      return out(next(s, `${t.choose ? "Great" : "Sure"}! Let's talk about ${FREE_TOPICS[key].name}.`, null));
+    }
+    if (t.more) {
+      s.answered++;
+      if (isNo(clean(said)) && !k && !isYes(clean(said).replace(/\bno\b/, ""))) return out(next(s, "Okay!", null));
+      if (s.topics.size >= 4) return out(next(s, "We talked about a lot today!", null));
+      s.turns.splice(s.i + 1, Infinity, ...(k ? [...topicTurns(k), moreTurn()] : [chooseTurn()]));
+      if (k) s.topics.add(k);
+      return out(next(s, k ? `Great! Let's talk about ${FREE_TOPICS[k].name}.` : "Great!", null));
+    }
   }
 
   // "Benden sonra tekrar et" adımı: kelime kelime karşılaştırma ve somut ipucu (puan yok)
@@ -170,7 +201,18 @@ export function respond(s, said, alts = []) {
   else { const plain = acks.filter(a => !/\{/.test(a)); ack = plain.length ? pick(plain, s.answered) : "Great!"; }
   if (t.slot && slotVal) ack = ack.replace(`{${t.slot}}`, slotVal);
   ack = ack.replace(/\{\w+\}/g, "").replace(/\s+([!.,])/g, "$1");
-  return out(next(s, [ack, tip, praise].filter(Boolean).join(" "), note));
+  const generic = !slotVal && !(t.yn && (isYes(text) || isNo(text)));
+  // Cevaptaki konuya göre bir ek soru (oturumda en çok 2-3 kez, art arda değil)
+  let followed = false;
+  if (!t.fu && !t.choose && !t.more && !s.script.noFollow && s.fu < (s.level === 1 ? 2 : 3)) {
+    const tp = topicOf(said, s.usedTopics), nx = s.turns[s.i + 1];
+    const rest = s.turns.slice(s.i + 1).filter(x => x.q);
+    if (tp && !(nx && nx.repeat) && !rest.some(x => x.q === tp.q || tp.re.test(clean(x.q)))) { s.usedTopics.add(tp.k); s.fu++; s.turns.splice(s.i + 1, 0, followTurn(tp)); if (generic) ack = tp.c; followed = true; }
+  }
+  // Söyleneni yansıtma ("You love cooking? That's great!"): genel tepkilerin bir kısmında, hata yoksa
+  if (!followed && generic && !issues.length && s.answered % 2 === 1) { const r = reflect(said); if (r) ack = `${r} ${pick(["Nice!", "That's great!", "Cool!", "Interesting!"], s.i)}`; }
+  // Öğrenci hem cevap verip hem soru sorduysa ("I'm fine, and you?") öğretmenin kendi cevabı tepkinin yerini alır
+  return out(next(s, [meAns || ack, tip, praise].filter(Boolean).join(" ").replace(/^./, c => c.toUpperCase()), note));
 }
 
 function next(s, lead, note, fb, heard) {
@@ -198,5 +240,5 @@ export function lessonScript(day, L, words) {
   }));
   (L.n || []).slice(0, 2).forEach(p => turns.push({ repeat: p[0], q: `Now say after me: "${p[0]}"`, tr: `Şimdi benden sonra tekrar et: "${p[0]}" (${p[1]})`, help: `"${p[0]}" cümlesini tekrar et. Anlamı: ${p[1]}. Okunuşu: ${p[2]}`, ex: p[0] }));
   turns.push({ q: "What did you learn today? Tell me one thing.", tr: "Bugün ne öğrendin? Bir şey söyle.", simple: "One new word or sentence from today?", help: "Bugün öğrendiğin bir kelimeyi ya da cümleyi söyle.", ex: `I learned the word "${(words[0] || { en: "hello" }).en}".`, ack: ["Excellent!"] });
-  return { id: "ders", t: `Bugünün dersi (Gün ${day})`, d: L.t, role: "", pat: [], turns };
+  return { id: "ders", t: `Bugünün dersi (Gün ${day})`, d: L.t, role: "", roleEn: "", pat: [], turns, noFollow: true };
 }
