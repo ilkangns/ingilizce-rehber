@@ -153,5 +153,19 @@ async function boot() {
   matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", applyTheme);
   window.addEventListener("hashchange", route);
   route();
+  registerSW();
 }
+// Service worker: uygulama olarak yükleme ve internetsiz açılış için (bkz. sw.js). Veriye dokunmaz.
+function registerSW() {
+  try {
+    if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
+    // Otomatik tarayıcı testlerinde varsayılan kapalı (önbellek testleri karıştırmasın); testler ing90.swtest ile açar
+    if (navigator.webdriver && !localStorage.getItem("ing90.swtest")) return;
+    const go = () => navigator.serviceWorker.register("./sw.js").catch(e => console.warn("Service worker kaydedilemedi:", e));
+    document.readyState === "complete" ? go() : window.addEventListener("load", go, { once: true });
+  } catch (e) {}
+}
+// Tarayıcının "uygulamayı yükle" isteğini sakla; Araçlar › Uygulama olarak yükle düğmesi kullanır
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); window.__installPrompt = e; document.dispatchEvent(new Event("ing90-installable")); });
+window.addEventListener("appinstalled", () => { window.__installPrompt = null; toast("Uygulama yüklendi. Ana ekranından açabilirsin."); });
 boot();

@@ -692,3 +692,4 @@ main:focus-visible{outline:none}
 @media(max-width:760px){.rstats{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .rgood li::marker{color:var(--good)}
 .tsum h3{margin-top:16px}
+#t-app [hidden]{display:none!important}

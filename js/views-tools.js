@@ -90,6 +90,15 @@ export function tools() {
   <div class="danger"><button class="btn bad small" id="bReset">Bütün ilerlemeyi sıfırla</button><p class="note">Sıfırlama bu tarayıcıdaki bütün ilerlemeyi ve ayarları siler; önce yedek alman önerilir.</p></div>
  </details>
 
+ <details class="sec" id="t-app" open><summary><h2>Uygulama olarak yükle</h2></summary>
+  <p id="appState" class="note"></p>
+  <div class="btns"><button class="btn fill" id="appInstall" hidden>Ana ekrana uygulama olarak yükle</button></div>
+  <ul class="tinfo">
+   <li><b>Android (Chrome):</b> menüden (⋮) "Uygulamayı yükle" ya da "Ana ekrana ekle"yi seç.</li>
+   <li><b>iPhone (Safari):</b> Paylaş düğmesi › "Ana Ekrana Ekle".</li>
+   <li>Yüklenen uygulama bu siteyle aynı verileri kullanır; ilerlemen korunur. İnternet yokken de açılır (son açtığın içerikle). Mikrofon ve ses tarayıcıdaki gibi çalışır.</li>
+  </ul>
+ </details>
  <details class="sec" id="t-ayar" open><summary><h2>Ayarlar</h2></summary>
   <div class="settings">
    <label>Görünüm<select id="sTheme"><option value="auto">Sistemle aynı</option><option value="light">Açık</option><option value="dark">Koyu</option></select></label>
@@ -102,7 +111,7 @@ export function tools() {
  </details>
 </div></section>`, mount(root) {
     root.querySelectorAll("[data-go]").forEach(a => a.onclick = e => { e.preventDefault(); const s = root.querySelector("#" + a.dataset.go); s.open = true; s.scrollIntoView({ behavior: "smooth" }); });
-    mountSearch(root); mountVerbs(root); mountNotes(root); mountQuiz(root); mountBackup(root); mountSettings(root);
+    mountSearch(root); mountVerbs(root); mountNotes(root); mountQuiz(root); mountBackup(root); mountSettings(root); mountApp(root);
   }};
 }
 
@@ -222,4 +231,25 @@ function mountSettings(root) {
   fill(); setTimeout(fill, 800);
   root.querySelector("#sVoice").onchange = e => setVoice(e.target.value);
   root.querySelector("#sTest").onclick = () => speak("Hi! I'm your English practice voice. How does this sound?");
+}
+
+/* ---------------- Uygulama olarak yükle (PWA) ---------------- */
+function mountApp(root) {
+  const st = root.querySelector("#appState"), btn = root.querySelector("#appInstall"); if (!st) return;
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const draw = () => {
+    if (!st.isConnected) return;
+    if (standalone) { st.textContent = "Şu an uygulama olarak açıksın."; btn.hidden = true; return; }
+    if (window.__installPrompt) { st.textContent = "Bu tarayıcı uygulamayı doğrudan yükleyebilir."; btn.hidden = false; return; }
+    st.textContent = "Tarayıcın doğrudan yükleme düğmesi sunmuyorsa aşağıdaki adımları kullan.";
+    btn.hidden = true;
+  };
+  draw();
+  document.addEventListener("ing90-installable", draw);
+  btn.onclick = async () => {
+    const p = window.__installPrompt; if (!p) return;
+    p.prompt();
+    try { const r = await p.userChoice; if (r && r.outcome === "accepted") st.textContent = "Uygulama yükleniyor. Ana ekranında \"İngilizce 90\" simgesini bulacaksın."; } catch (e) {}
+    window.__installPrompt = null; btn.hidden = true;
+  };
 }

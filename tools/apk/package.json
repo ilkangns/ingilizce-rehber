@@ -1,0 +1,7 @@
+{
+  "name": "ingilizce90-apk",
+  "private": true,
+  "description": "İngilizce 90 Gün için Android uygulaması (Trusted Web Activity) üretici. GitHub Actions'ta çalışır.",
+  "type": "module",
+  "dependencies": { "@bubblewrap/core": "1.28.1" }
+}
